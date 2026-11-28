@@ -3,6 +3,7 @@ import secrets
 import string
 from django.db import models
 from django.contrib.auth.models import User
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 
 
@@ -21,6 +22,10 @@ def generate_class_code():
     return _random_code(7)
 
 
+# Un administrateur ne se connecte pas avec Google : sans mot de passe, il ne pourrait plus entrer.
+ADMIN_NEEDS_PASSWORD = "Ce compte n'a pas de mot de passe : définissez-en un avant d'en faire un administrateur."
+
+
 class Profile(models.Model):
     LEVEL_CHOICES = [("L1", "Licence 1"), ("L2", "Licence 2"), ("L3", "Licence 3"), ("M1", "Master 1"), ("M2", "Master 2"), ("DOCTORAT", "Doctorat"), ("AUTRE", "Autre")]
     # PENDING : inscrit comme enseignant, en attente de validation par l'administration (aucun droit d'enseignant).
@@ -33,6 +38,10 @@ class Profile(models.Model):
 
     def __str__(self):
         return f"{self.user.username} ({self.role})"
+
+    def clean(self):
+        if self.role == "ADMIN" and self.user_id and not self.user.has_usable_password():
+            raise ValidationError(ADMIN_NEEDS_PASSWORD)
 
 
 class Classroom(models.Model):

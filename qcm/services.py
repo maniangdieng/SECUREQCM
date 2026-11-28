@@ -6,10 +6,12 @@ Garder ici ce qui n'est pas spécifique à une page facilite les tests et le tra
 from collections import Counter
 from datetime import datetime, timedelta
 from decimal import Decimal
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import Count, Q, prefetch_related_objects
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
 from .models import Attempt, AuditLog, Exam, ExamEnrollment, ClassroomMembership, Question, Response
 
@@ -27,6 +29,35 @@ def audit(actor, action, target, details=""):
     """Journalise une opération. `target` est un objet encore en base : appeler avant une suppression."""
     AuditLog.objects.create(actor=actor, actor_name=actor.username, action=action,
                             target=f"{target} (#{target.pk})"[:300], details=details[:500])
+
+
+# --------------------------------------------------------------------------- #
+# Mot de passe redemandé à une personne connectée
+# --------------------------------------------------------------------------- #
+WRONG_PASSWORD = "Mot de passe actuel incorrect"
+RIGHT_PASSWORD = "Mot de passe actuel confirmé"  # noté seulement après des erreurs : le compte repart de zéro
+
+
+@sensitive_variables("password")
+@transaction.atomic
+def password_error(user, password):
+    """None si le mot de passe est bon, sinon le message à afficher.
+    Mêmes limite, délai et remise à zéro qu'à la connexion, mais comptés à part, par compte : se tromper ici
+    ne bloque pas la connexion."""
+    User.objects.select_for_update(no_key=True).get(pk=user.pk)  # des envois simultanés attendent leur tour
+    since = timezone.now() - timedelta(hours=settings.AXES_COOLOFF_TIME)
+    recent = AuditLog.objects.filter(actor=user, created_at__gt=since)
+    confirmed = recent.filter(action=RIGHT_PASSWORD).first()  # le plus récent
+    failures = recent.filter(action=WRONG_PASSWORD, created_at__gt=confirmed.created_at if confirmed else since)
+    if failures.count() >= settings.AXES_FAILURE_LIMIT:
+        return (f"Trop de mots de passe incorrects. Réessayez dans "
+                f"{round(settings.AXES_COOLOFF_TIME * 60)} minutes au plus.")
+    if user.check_password(password):
+        if failures.exists():
+            audit(user, RIGHT_PASSWORD, user)
+        return None
+    audit(user, WRONG_PASSWORD, user)
+    return f"{WRONG_PASSWORD}."
 
 
 # --------------------------------------------------------------------------- #
