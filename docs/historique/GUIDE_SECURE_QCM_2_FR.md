@@ -36,7 +36,7 @@ Formats :
 
 ### Format Excel recommandé
 
-Utiliser le fichier `qcm_data/modele_import_qcm.xlsx`. Une ligne par question et les colonnes :
+Utiliser le fichier `static/modeles/modele_import_qcm.xlsx`. Une ligne par question et les colonnes :
 
 `Question | A | B | C | D | Réponse`
 

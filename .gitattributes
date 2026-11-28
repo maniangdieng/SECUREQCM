@@ -3,4 +3,5 @@
 *.ps1 text eol=crlf
 *.pdf binary
 *.xlsx binary
+*.docx binary
 *.png binary
