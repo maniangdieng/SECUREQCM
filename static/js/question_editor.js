@@ -403,6 +403,8 @@
       if (e.network && questions.includes(q)) {
         q.retry = setTimeout(() => { q.retry = null; save(q); }, RETRY_MS[Math.min(q.attempt++, RETRY_MS.length - 1)]);
       } else if (e.network && !q.id) await dropUnconfirmed(q);  // supprimée pendant cet envoi
+      // Supprimée pendant un nouvel essai refusé : un envoi précédent a pu créer la question.
+      else if (!q.id && q.sent && !questions.includes(q)) await dropUnconfirmed(q);
       else if (!q.id) dropping.delete(q);  // création refusée : rien à supprimer
     } finally {
       q.saving = false;
