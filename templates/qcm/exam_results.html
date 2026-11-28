@@ -12,8 +12,7 @@
       {% csrf_token %}<button class="btn" type="submit">Publier les notes</button>
     </form>
     {% endif %}
-    <a class="btn" href="{% url 'export_exam_results_xlsx' exam.id %}">Exporter en Excel</a>
-    <a class="btn ghost" href="{% url 'export_exam_results' exam.id %}">Exporter en CSV</a>
+    <button class="btn" type="button" data-dialog="dlg-export">Exporter</button>
     <a class="btn ghost" href="{% url 'print_exam_results' exam.id %}">Imprimer / PDF</a>
   </div>
 </div>
@@ -68,4 +67,72 @@
   <p class="muted">L'analyse apparaîtra dès qu'une copie sera terminée.</p>
   {% endif %}
 </div>
+
+<dialog id="dlg-export" class="export-dialog">
+  <form method="get" action="{% url 'export_exam_results_xlsx' exam.id %}" id="exportForm">
+    <div class="dialog-body">
+      <h2>Exporter les résultats</h2>
+      <fieldset class="export-presets">
+        <legend>Colonnes du fichier</legend>
+        <label class="check"><input type="radio" name="preset" value="notes" checked> Notes seulement</label>
+        <label class="check"><input type="radio" name="preset" value="complet"> Tout le détail</label>
+        <label class="check"><input type="radio" name="preset" value="perso"> Mon choix</label>
+      </fieldset>
+      <div class="export-groups">
+        {% for title, columns in export_groups %}
+        <fieldset>
+          <legend>{{ title }}</legend>
+          {% for key, label in columns %}<label class="check"><input type="checkbox" name="col" value="{{ key }}" {% if key in default_columns %}checked{% endif %}> {{ label }}</label>{% endfor %}
+        </fieldset>
+        {% endfor %}
+      </div>
+      <p class="small muted mb-0" id="exportHint">Une ligne par copie. Les colonnes suivent toujours le même ordre.</p>
+      <p class="small mb-0 export-none" id="exportNone" hidden>Cochez au moins une colonne.</p>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn text" type="button" data-close>Annuler</button>
+      <button class="btn ghost" type="submit" formaction="{% url 'export_exam_results' exam.id %}">Exporter en CSV</button>
+      <button class="btn" type="submit">Exporter en Excel</button>
+    </div>
+  </form>
+</dialog>
+{{ export_presets|json_script:"exportPresets" }}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  // Fenêtre « Exporter » : les modèles cochent les cases d'un coup ; le dernier choix est gardé pour les autres examens.
+  const form = document.getElementById("exportForm");
+  const presets = JSON.parse(document.getElementById("exportPresets").textContent);
+  const boxes = Array.from(form.querySelectorAll("input[name=col]"));
+  const none = document.getElementById("exportNone");
+  const KEY = "sq-export-columns";
+  const checked = () => boxes.filter((box) => box.checked).map((box) => box.value);
+  const apply = (keys) => boxes.forEach((box) => { box.checked = keys.includes(box.value); });
+
+  function sync() {
+    const keys = checked();
+    const match = Object.keys(presets).find((name) =>
+      presets[name].length === keys.length && presets[name].every((key) => keys.includes(key)));
+    form.querySelectorAll("input[name=preset]").forEach((radio) => { radio.checked = radio.value === (match || "perso"); });
+    form.querySelectorAll("button[type=submit]").forEach((button) => { button.disabled = !keys.length; });
+    none.hidden = keys.length > 0;
+  }
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (Array.isArray(saved) && boxes.some((box) => saved.includes(box.value))) apply(saved);
+  } catch (e) { /* stockage indisponible : modèle par défaut */ }
+  sync();
+
+  form.addEventListener("change", (event) => {
+    if (event.target.name === "preset" && presets[event.target.value]) apply(presets[event.target.value]);
+    sync();
+  });
+  form.addEventListener("submit", () => {
+    try { localStorage.setItem(KEY, JSON.stringify(checked())); } catch (e) { /* stockage indisponible */ }
+    setTimeout(() => form.closest("dialog").close(), 0);  // le téléchargement part, la fenêtre se ferme
+  });
+})();
+</script>
 {% endblock %}

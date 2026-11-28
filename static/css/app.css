@@ -360,6 +360,15 @@ dialog .dialog-body { padding: 26px 26px 8px; }
 dialog .dialog-foot { padding: 12px 18px 18px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .dialog-box { border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px 2px; margin-bottom: 16px; }
 .code-dialog { width: min(900px, calc(100% - 32px)); }
+.export-dialog { width: min(680px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow: hidden; }
+/* Boutons toujours visibles : seules les cases défilent sur un petit écran. */
+.export-dialog form { display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.export-dialog .dialog-body { overflow-y: auto; min-height: 0; }
+.export-dialog .dialog-foot { border-top: 1px solid var(--line); }
+.export-presets { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.export-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 0 14px; }
+.export-groups fieldset .check { margin-bottom: 8px; }
+.export-none { color: var(--danger); font-weight: 500; }
 .code-huge { font-family: var(--mono); font-size: clamp(3rem, 12vw, 8rem); font-weight: 600; letter-spacing: .1em; color: var(--accent); margin: 8px 0 16px; }
 
 /* Menu déroulant « Créer » */

@@ -148,7 +148,11 @@ de 20 % sont signalées.
 - **Publier les notes** : tant que ce n'est pas fait (et sauf si l'option a été cochée à la création), les étudiants
   voient seulement « Copie remise ». L'examen doit être publié et aucune copie en cours. **La publication ne peut pas
   être annulée.**
-- **Exporter en Excel**, **Exporter en CSV**, **Imprimer / PDF**.
+- **Exporter** ouvre une fenêtre où cocher les colonnes du fichier, puis **Exporter en Excel** ou **Exporter en
+  CSV**. Le modèle **Notes seulement** (matricule, nom, prénom, note sur 20) est coché par défaut ; **Tout le
+  détail** donne toutes les colonnes (statut, horaires, score, réponses justes et fausses, violations…). Les
+  colonnes gardent toujours le même ordre, et le dernier choix est retenu par le navigateur pour les examens
+  suivants. **Imprimer / PDF** donne la liste complète.
 - La copie d'un étudiant montre le **journal de sécurité** : *Violation*, *Ignoré* (doublon à moins de 3 secondes),
   *Information* (perte de focus, redimensionnement), *Reprise autorisée*.
 

@@ -11,8 +11,9 @@ from django.views.decorators.http import require_POST
 
 from ..models import Exam, Attempt
 from ..permissions import can_manage_exam, can_authorize_resume
-from ..services import (PASS_MARK, RESULT_HEADER, audit, close_expired_attempts, grade_summary, graded_rows,
-                        grading_of, question_stats, result_rows, results_summary)
+from ..services import (EXPORT_COLUMNS, EXPORT_GROUPS, EXPORT_PRESETS, PASS_MARK, RESULT_HEADER, audit,
+                        close_expired_attempts, export_column_indexes, grade_summary, graded_rows, grading_of,
+                        question_stats, result_rows, results_summary)
 
 
 def csv_safe(value):
@@ -33,10 +34,13 @@ def exam_results(request, exam_id):
         return HttpResponseForbidden("Accès réservé à l'enseignant responsable.")
     close_expired_attempts(Attempt.objects.filter(exam=exam))
     rows = list(graded_rows(exam, "-started_at"))
+    labels = dict(EXPORT_COLUMNS)
     return render(request, "qcm/exam_results.html", {
         "exam": exam, "rows": rows, "summary": results_summary(rows), "pass_mark": PASS_MARK,
         "enrollment_count": exam.enrollments.count(),
         "question_stats": question_stats(exam),
+        "export_groups": [(title, [(key, labels[key]) for key in keys]) for title, keys in EXPORT_GROUPS],
+        "export_presets": EXPORT_PRESETS, "default_columns": EXPORT_PRESETS["notes"],
     })
 
 
@@ -110,15 +114,15 @@ def _csv_cell(value):
     return value.strftime("%d/%m/%Y %H:%M") if isinstance(value, datetime) else csv_safe(value)
 
 
-def _write_csv(response, rows):
+def _write_csv(response, header, rows):
     response.write("\ufeff")  # BOM : Excel détecte l'UTF-8
     writer = csv.writer(response, delimiter=";")
-    writer.writerow(RESULT_HEADER)
+    writer.writerow(header)
     for row in rows:
         writer.writerow([_csv_cell(value) for value in row])
 
 
-def _write_xlsx(response, rows):
+def _write_xlsx(response, header, rows):
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -127,7 +131,7 @@ def _write_xlsx(response, rows):
     workbook = Workbook(write_only=True)
     sheet = workbook.create_sheet("Résultats")
     sheet.freeze_panes = "A2"
-    for number in range(1, len(RESULT_HEADER) + 1):
+    for number in range(1, len(header) + 1):
         sheet.column_dimensions[get_column_letter(number)].width = 18
 
     def cell(value):
@@ -142,7 +146,7 @@ def _write_xlsx(response, rows):
             return date
         return value
 
-    sheet.append(RESULT_HEADER)
+    sheet.append(header)
     for row in rows:
         sheet.append([cell(value) for value in row])
     workbook.save(response)
@@ -156,6 +160,8 @@ EXPORT_FORMATS = {
 
 @login_required
 def export_exam_results(request, exam_id, fmt="csv"):
+    """Résultats en CSV ou Excel. `?col=matricule&col=note…` limite le fichier à ces colonnes ; sans choix,
+    toutes les colonnes."""
     exam = get_object_or_404(Exam, pk=exam_id)
     if not can_manage_exam(request.user, exam):
         return HttpResponseForbidden()
@@ -163,5 +169,6 @@ def export_exam_results(request, exam_id, fmt="csv"):
     content_type, write = EXPORT_FORMATS[fmt]
     response = HttpResponse(content_type=content_type)
     response["Content-Disposition"] = f'attachment; filename="resultats_examen_{exam.id}.{fmt}"'
-    write(response, result_rows(exam))
+    keep = export_column_indexes(request.GET.getlist("col"))
+    write(response, [RESULT_HEADER[i] for i in keep], ([row[i] for i in keep] for row in result_rows(exam)))
     return response
