@@ -13,13 +13,18 @@ from django.db.models import Count, Q, prefetch_related_objects
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
-from .models import Attempt, AuditLog, Exam, ExamEnrollment, ClassroomMembership, Question, Response
+from .models import (ABSENCE_SECONDS, Attempt, AuditLog, Exam, ExamEnrollment, ClassroomMembership, Question,
+                     Response, SecurityEvent)
 
 
 # Événements de sécurité : seules ces violations sont comptées.
 VIOLATION_LABELS = {"TAB_SWITCH": "Changement d'onglet", "FULLSCREEN_EXIT": "Sortie du plein écran",
                     "FOCUS_AWAY": "Perte de focus prolongée"}
 RESUME_EVENT = "RESUME_AUTHORIZED"
+# Imprévus : journalisés sur la copie, jamais comptés comme violations.
+INTERRUPTION_EVENT = "INTERRUPTION"      # plus de contact avec la page : temps rendu, dans la limite
+SUSPENSION_EVENT = "EXAM_SUSPENDED"      # examen suspendu par l'enseignant : temps rendu à tous
+TIME_GRANTED_EVENT = "TIME_GRANTED"      # temps supplémentaire accordé à une copie
 
 
 # --------------------------------------------------------------------------- #
@@ -133,6 +138,8 @@ def exam_window_message(exam, now=None):
     Une seule règle pour la clôture manuelle (closed_at) et la fenêtre programmée (opens_at / closes_at).
     Une tentative déjà commencée n'est jamais concernée : elle va au bout de sa durée.
     """
+    if exam.suspended_at:
+        return "L'examen est suspendu par l'enseignant : patientez, il reprendra dans quelques instants."
     state = exam.window_state(now)
     if state == "BEFORE":
         return f"Cet examen ouvrira le {timezone.localtime(exam.opens_at):%d/%m/%Y à %H:%M}."
@@ -195,12 +202,82 @@ def close_attempt(attempt, status):
     attempt.save(update_fields=["status", "ended_at"])
 
 
-def apply_deadlines(attempt):
+def pause_limit_seconds():
+    return settings.EXAM_PAUSE_LIMIT_MINUTES * 60
+
+
+def shift_deadlines(attempt, seconds):
+    """Arrête le temps de la copie pendant `seconds` : la question et l'examen gardent leur temps restant."""
+    delta = timedelta(seconds=seconds)
+    attempt.global_deadline += delta
+    attempt.question_deadline += delta
+
+
+def settle_presence(attempt, now, present):
+    """
+    Décompte des absences d'une copie en cours (coupure de courant ou de réseau, plantage, panne du serveur).
+
+    Au-delà de ABSENCE_SECONDS sans contact, la copie est « interrompue » : tout le temps passé sans contact
+    est rendu, jusqu'à EXAM_PAUSE_LIMIT_MINUTES au total pour la copie ; au-delà, le temps court de nouveau.
+    `last_seen_at` est le dernier contact, ou l'instant jusqu'où une absence a déjà été rendue : un temps
+    n'est jamais rendu deux fois. `present` : la requête vient de l'étudiant (page, réponse, signe de vie).
+    Renvoie l'interruption qui vient de se terminer ({"seconds", "credited"}), sinon None.
+    Rien ne bouge pendant une suspension de l'examen : resume_exam() s'en charge.
+    """
+    if attempt.status != Attempt.IN_PROGRESS or attempt.exam.suspended_at:
+        return None
+    seen = attempt.last_seen_at
+    if seen is None:  # copie commencée avant cette fonctionnalité
+        if present:
+            attempt.last_seen_at = now
+            attempt.save(update_fields=["last_seen_at"])
+        return None
+    gap = int((now - seen).total_seconds())
+    fields = set()
+    if attempt.interrupted_at or gap > ABSENCE_SECONDS:
+        credit = max(0, min(gap, pause_limit_seconds() - attempt.paused_seconds))
+        if credit:
+            shift_deadlines(attempt, credit)
+            attempt.paused_seconds += credit
+            fields |= {"global_deadline", "question_deadline", "paused_seconds"}
+        if not attempt.interrupted_at:
+            attempt.interrupted_at = seen
+            SecurityEvent.objects.create(attempt=attempt, event_type=INTERRUPTION_EVENT, details={
+                "since": seen.isoformat(), "credited_before": attempt.paused_seconds - credit})
+            fields.add("interrupted_at")
+        attempt.last_seen_at = now
+        fields.add("last_seen_at")
+    ended = None
+    if present:
+        if attempt.interrupted_at:
+            event = attempt.security_events.filter(event_type=INTERRUPTION_EVENT).order_by("-created_at").first()
+            before = event.details.get("credited_before", 0) if event else attempt.paused_seconds
+            ended = {"seconds": int((now - attempt.interrupted_at).total_seconds()),
+                     "credited": attempt.paused_seconds - before}
+            if event:
+                event.details.update(until=now.isoformat(), **ended)
+                event.save(update_fields=["details"])
+            attempt.interrupted_at = None
+            fields.add("interrupted_at")
+        attempt.last_seen_at = now
+        fields.add("last_seen_at")
+    if fields:
+        attempt.save(update_fields=sorted(fields))
+    return ended
+
+
+def apply_deadlines(attempt, present=False):
     """
     Applique les échéances serveur : clôture si le temps global est écoulé, passage à la question
     suivante quand le temps d'une question est écoulé. La sélection sauvegardée automatiquement
     est conservée. Ne fait rien si la tentative est close. À appeler sur une tentative verrouillée.
+    Le temps est arrêté pendant une suspension de l'examen, et les absences sont rendues avant de
+    regarder les échéances (settle_presence). `attempt.interruption` : l'interruption qui vient de finir.
     """
+    attempt.interruption = None
+    if attempt.status == Attempt.IN_PROGRESS and attempt.exam.suspended_at:
+        return attempt
+    attempt.interruption = settle_presence(attempt, timezone.now(), present)
     while attempt.status == Attempt.IN_PROGRESS:
         now = timezone.now()
         if now < min(attempt.global_deadline, attempt.question_deadline):
@@ -212,6 +289,43 @@ def apply_deadlines(attempt):
         else:
             advance(attempt)
     return attempt
+
+
+@transaction.atomic
+def suspend_exam(exam, user):
+    """Arrête le temps de toutes les copies en cours. False si l'examen était déjà suspendu."""
+    if not Exam.objects.filter(pk=exam.pk, suspended_at__isnull=True).update(suspended_at=timezone.now()):
+        return False
+    audit(user, "Examen suspendu", exam)
+    return True
+
+
+@transaction.atomic
+def resume_exam(exam, user):
+    """
+    Reprise après une suspension : chaque copie en cours récupère la durée de la suspension, qui ne compte pas
+    dans la limite des interruptions. Renvoie le nombre de copies concernées, ou None si rien n'était suspendu.
+    """
+    exam = Exam.objects.select_for_update().get(pk=exam.pk)
+    if not exam.suspended_at:
+        return None
+    now = timezone.now()
+    seconds = max(0, int((now - exam.suspended_at).total_seconds()))
+    attempts = list(locked_attempts().filter(exam=exam, status=Attempt.IN_PROGRESS))
+    for attempt in attempts:
+        shift_deadlines(attempt, seconds)
+        attempt.suspended_seconds += seconds
+        # L'absence pendant la suspension n'est pas une interruption : le dernier contact avance d'autant.
+        if attempt.last_seen_at:
+            attempt.last_seen_at = min(now, attempt.last_seen_at + timedelta(seconds=seconds))
+        attempt.save(update_fields=["global_deadline", "question_deadline", "suspended_seconds", "last_seen_at"])
+        SecurityEvent.objects.create(attempt=attempt, event_type=SUSPENSION_EVENT, details={
+            "since": exam.suspended_at.isoformat(), "until": now.isoformat(), "seconds": seconds,
+            "by": user.get_full_name() or user.username})
+    exam.suspended_at = None
+    exam.save(update_fields=["suspended_at"])
+    audit(user, "Examen repris", exam, f"{len(attempts)} copie(s) en cours, {seconds} s rendues")
+    return len(attempts)
 
 
 def close_expired_attempts(attempts=None):
@@ -352,10 +466,11 @@ def graded_attempts(exam, attempts):
 
 
 def effective_minutes(attempt):
-    """Temps de composition d'une copie close, sans l'interruption entre une clôture et sa reprise."""
+    """Temps de composition d'une copie close, sans les interruptions rendues, les suspensions de l'examen
+    ni le temps entre une clôture et sa reprise."""
     if not attempt.ended_at:
         return None
-    spent = attempt.ended_at - attempt.started_at
+    spent = attempt.ended_at - attempt.started_at - timedelta(seconds=attempt.paused_seconds + attempt.suspended_seconds)
     for event in attempt.security_events.all():
         if event.event_type == RESUME_EVENT and "closed_at" in event.details:
             spent -= event.created_at - datetime.fromisoformat(event.details["closed_at"])

@@ -17,6 +17,7 @@ from ..importers import LETTERS
 from ..models import Profile, Exam, ExamEnrollment, Question, Option, Attempt, Classroom
 from ..permissions import is_admin, is_teacher_or_admin, can_manage_exam, can_manage_classroom
 from ..services import add_turn_in_counts, audit, close_expired_attempts, enroll_audience
+from ..services import resume_exam as resume_all_attempts, suspend_exam as suspend_all_attempts
 from .common import class_tab, redirect_back
 
 # Même limite que l'import : le formulaire de modification ne doit perdre aucune proposition.
@@ -351,6 +352,37 @@ def close_exam(request, exam_id):
     else:
         messages.info(request, "Cet examen est déjà clôturé.")
     return redirect("teacher_exam", exam_id=exam.id)
+
+
+@login_required
+@require_POST
+def suspend_exam(request, exam_id):
+    """Imprévu dans la salle (alerte, coupure) : le temps de toutes les copies en cours s'arrête."""
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not can_manage_exam(request.user, exam):
+        return HttpResponseForbidden()
+    if not exam.published or exam.is_archived:
+        messages.error(request, "Seul un examen publié et non archivé peut être suspendu.")
+    elif suspend_all_attempts(exam, request.user):
+        messages.success(request, "Examen suspendu : le temps est arrêté pour toutes les copies en cours. "
+                                  "Les étudiants voient « Examen suspendu » et gardent leur page ouverte.")
+    else:
+        messages.info(request, "Cet examen est déjà suspendu.")
+    return redirect("exam_results" if request.POST.get("next") == "results" else "teacher_exam", exam_id=exam.id)
+
+
+@login_required
+@require_POST
+def resume_exam(request, exam_id):
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not can_manage_exam(request.user, exam):
+        return HttpResponseForbidden()
+    count = resume_all_attempts(exam, request.user)
+    if count is None:
+        messages.info(request, "Cet examen n'était pas suspendu.")
+    else:
+        messages.success(request, f"Examen repris : le temps de la suspension est rendu à {count} copie(s) en cours.")
+    return redirect("exam_results" if request.POST.get("next") == "results" else "teacher_exam", exam_id=exam.id)
 
 
 @login_required

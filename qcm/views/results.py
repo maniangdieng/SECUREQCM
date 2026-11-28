@@ -103,6 +103,8 @@ def attempt_result_detail(request, attempt_id):
         "events": attempt.security_events.order_by("created_at"),
         "can_resume": attempt.status == Attempt.TERMINATED_SECURITY and not attempt.exam.is_archived
                       and can_authorize_resume(request.user, attempt),
+        "can_grant_time": attempt.status in (Attempt.IN_PROGRESS, Attempt.TIME_EXPIRED)
+                          and not attempt.exam.is_archived and can_authorize_resume(request.user, attempt),
     })
 
 

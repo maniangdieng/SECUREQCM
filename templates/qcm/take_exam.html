@@ -15,6 +15,15 @@
   <button class="btn lg" type="button" id="enterFullscreen">Commencer en plein écran</button>
 </div>
 
+{# Imprévu : la question est masquée et le chronomètre arrêté jusqu'au retour du serveur ou à la reprise. #}
+<div class="card gate" id="pausePanel" role="alert" hidden>
+  <div class="big-icon">⏸</div>
+  <h1 id="pauseTitle">Chronomètre arrêté</h1>
+  <p id="pauseText"></p>
+  <p class="muted small" id="pauseLeft"></p>
+  <button class="btn lg" type="button" id="pauseResume" hidden>Reprendre en plein écran</button>
+</div>
+
 <div id="examContent" hidden>
   <div class="watermark" id="watermark" data-text="{{ user.get_full_name|default:user.username }} · {{ user.profile.student_number|default:'sans matricule' }}&#10;{{ attempt.exam.title }}" aria-hidden="true"></div>
   <div class="exam-top">
@@ -85,6 +94,7 @@
     answer: "{% url 'submit_answer_api' attempt.id %}",
     save: "{% url 'save_answer' attempt.id %}",
     page: "{% url 'take_exam' attempt.id %}",
+    ping: "{% url 'exam_heartbeat' attempt.id %}",
     home: "{% url 'student_dashboard' %}",
   };
   const $ = (id) => document.getElementById(id);
@@ -102,6 +112,9 @@
   let dirty = false;        // la sélection a changé depuis la dernière sauvegarde
   let hidden = false;
   let lastViolation = -Infinity;  // instant du dernier signalement de violation envoyé
+  let paused = '';          // imprévu en cours : 'offline' (serveur injoignable) ou 'suspended' (par l'enseignant)
+  let pendingState = null;  // état reçu au retour du serveur, affiché quand l'étudiant reprend
+  let lastContact = performance.now();  // dernière réponse du serveur
 
   // ---------------------------------------------------------------- Affichage
   function render(s) {
@@ -155,6 +168,7 @@
   // Lève une erreur, donc un nouvel essai, seulement sur coupure réseau ou erreur du serveur (5xx).
   async function post(url, body) {
     const response = await fetch(url, {method: 'POST', body, credentials: 'same-origin', headers: {'Accept': 'application/json'}});
+    lastContact = performance.now();
     if (response.status === 401 || response.redirected) { sessionExpired(); return null; }
     if (response.status >= 500) throw new Error('HTTP ' + response.status);
     if (!response.ok && response.status !== 409) { finish(); return null; }  // refus : on recharge la page
@@ -165,7 +179,8 @@
     warnDialog.close();
     confirmDialog.close();
     $('endTitle').textContent = 'Session expirée';
-    $('endMessage').textContent = "Reconnectez-vous pour reprendre l'examen. Le temps continue de s'écouler.";
+    $('endMessage').textContent = "Reconnectez-vous vite pour reprendre l'examen : le temps sans connexion vous sera "
+      + 'rendu, dans la limite prévue, et vos réponses enregistrées sont conservées.';
     $('endOk').textContent = 'Se reconnecter';
     if (!endDialog.open) endDialog.showModal();
   }
@@ -184,6 +199,7 @@
       // Question changée ou réponse en cours d'envoi : ce retour ne concerne plus l'écran.
       if (!result || finished || submitting || questionId !== $('qId').value) return saveDraft();
       if (result.status !== 'IN_PROGRESS') return finish(result.redirect);
+      if (result.suspended) { dirty = true; return pause('suspended'); }  // enregistrée à la reprise
       if (!result.saved) return render(result);  // le serveur est déjà passé à la question suivante
       setSaveStatus('Enregistré');
       saveDraft();
@@ -194,7 +210,7 @@
   }
   form.addEventListener('change', () => { dirty = true; saveDraft(); });
   window.addEventListener('offline', () => setSaveStatus('Connexion perdue : votre sélection sera enregistrée au retour du réseau.'));
-  window.addEventListener('online', () => { dirty = true; saveDraft(); });
+  window.addEventListener('online', () => { dirty = true; saveDraft(); ping(); });
 
   // ---------------------------------------------------------------- Réponses (issue #1)
   async function submitAnswer() {
@@ -208,6 +224,7 @@
       $('networkBanner').hidden = true;
       submitting = false;
       if (next.status !== 'IN_PROGRESS') return finish(next.redirect);
+      if (next.suspended) { $('submitBtn').disabled = false; return pause('suspended'); }  // rien n'a été enregistré
       render(next);
     } catch (e) {
       // Réseau coupé : on renvoie la même réponse. Si le serveur l'avait déjà reçue,
@@ -226,7 +243,7 @@
 
   // ---------------------------------------------------------------- Sécurité (issue #2)
   async function reportViolation(type) {
-    if (!started || finished || reporting) return;
+    if (!started || finished || reporting || paused) return;
     reporting = true;
     lastViolation = performance.now();
     const data = new FormData(securityForm);
@@ -271,17 +288,17 @@
   $('endOk').addEventListener('click', () => { window.location.href = URLS.home; });
 
   document.addEventListener('fullscreenchange', () => {
-    if (started && !finished && !document.fullscreenElement) reportViolation('FULLSCREEN_EXIT');
+    if (started && !finished && !paused && !document.fullscreenElement) reportViolation('FULLSCREEN_EXIT');
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && started && !finished && !hidden) { hidden = true; reportViolation('TAB_SWITCH'); }
+    if (document.hidden && started && !finished && !paused && !hidden) { hidden = true; reportViolation('TAB_SWITCH'); }
     if (!document.hidden) hidden = false;
   });
 
   // ---------------------------------------------------------------- Dissuasion (issue #24)
   // Ces mesures découragent la fraude sans pouvoir l'empêcher : tout se passe dans le navigateur.
   function logInfo(type) {  // journalisé, jamais compté : n'emprunte pas le verrou `reporting`
-    if (!started || finished) return;
+    if (!started || finished || paused) return;
     const data = new FormData(securityForm);
     data.set('event', type);
     fetch(securityForm.action, {method: 'POST', body: data, credentials: 'same-origin', keepalive: true}).catch(() => {});
@@ -324,14 +341,99 @@
 
   // ---------------------------------------------------------------- Chronomètres
   setInterval(() => {
-    if (!started || finished || submitting) return;
+    if (!started || finished || submitting || paused) return;
     questionRemaining = Math.max(0, questionRemaining - 1);
     globalRemaining = Math.max(0, globalRemaining - 1);
     renderTimers();
     if (questionRemaining <= 0 || globalRemaining <= 0) submitAnswer();  // le serveur enregistre une réponse blanche
   }, 1000);
 
+  // ---------------------------------------------------------------- Imprévus : coupure, panne, suspension
+  // Un signe de vie toutes les 10 s : sans nouvelles pendant 30 s (ABSENCE_SECONDS côté serveur), le serveur arrête
+  // le temps de la copie et le rend au retour, dans la limite prévue. La page arrête aussi son chronomètre et
+  // masque la question. Une suspension par l'enseignant arrête le temps de toutes les copies.
+  const PING_MS = 10000, OFFLINE_PAUSE_MS = 30000;
+  const duration = (n) => n >= 60 ? Math.floor(n / 60) + ' min ' + String(n % 60).padStart(2, '0') + ' s' : n + ' s';
+  let pinging = false;
+  async function ping() {
+    if (finished || pinging) return;
+    pinging = true;
+    try {
+      const result = await post(URLS.ping, new FormData(securityForm));
+      if (result) applyServerState(result);
+    } catch (e) {
+      if (!paused && performance.now() - lastContact > OFFLINE_PAUSE_MS) pause('offline');
+    } finally { pinging = false; }
+  }
+  function applyServerState(s) {
+    if (s.status !== 'IN_PROGRESS') return finish(s.redirect);
+    if (s.suspended) return pause('suspended');
+    if (paused) return readyToResume(s);
+    if (submitting) return;
+    if (s.index !== state.index) render(s);  // le serveur est passé à la question suivante
+    else { questionRemaining = s.question_remaining; globalRemaining = s.global_remaining; renderTimers(); }
+    noteInterruption(s);
+  }
+  function noteInterruption(s) {
+    const i = s.interruption;
+    if (!i || !i.credited) return;
+    setSaveStatus('Interruption de ' + duration(i.seconds) + ' : ' + (i.credited >= i.seconds
+      ? 'ce temps vous a été rendu.'
+      : duration(i.credited) + ' vous ont été rendues, la limite des imprévus est atteinte.'));
+  }
+  function pause(kind) {
+    if (finished) return;
+    paused = kind;
+    pendingState = null;
+    warnDialog.close();
+    confirmDialog.close();
+    $('pauseTitle').textContent = kind === 'suspended' ? 'Examen suspendu' : 'Connexion perdue : chronomètre arrêté';
+    $('pauseText').textContent = kind === 'suspended'
+      ? "L'enseignant a suspendu l'examen : le temps est arrêté. Restez sur cette page, l'examen reprendra ici."
+      : "Le serveur ne répond plus. Ne fermez pas cette page : vos réponses enregistrées sont conservées et le "
+        + "temps sans connexion vous sera rendu. L'examen reprendra dès le retour de la connexion.";
+    $('pauseLeft').textContent = kind === 'offline'
+      ? 'Temps encore disponible pour les imprévus : ' + duration(state.pause_left || 0) + '.' : '';
+    $('pauseResume').hidden = true;
+    $('fullscreenGate').hidden = true;
+    $('examContent').hidden = true;
+    $('pausePanel').hidden = false;
+  }
+  function readyToResume(s) {
+    pendingState = s;
+    if (!started) {  // imprévu avant l'entrée en plein écran : retour aux consignes
+      paused = '';
+      $('pausePanel').hidden = true;
+      $('fullscreenGate').hidden = false;
+      render(s);
+      return noteInterruption(s);
+    }
+    if (document.fullscreenElement) return resumeExam();
+    $('pauseTitle').textContent = "L'examen reprend";
+    $('pauseText').textContent = 'Revenez en plein écran pour continuer. Votre temps restant est conservé.';
+    $('pauseLeft').textContent = '';
+    $('pauseResume').hidden = false;
+  }
+  async function resumeExam() {
+    if (!pendingState || (!document.fullscreenElement && !(await enterFullscreen()))) return;
+    const s = pendingState;
+    pendingState = null;
+    paused = '';
+    $('pausePanel').hidden = true;
+    $('examContent').hidden = false;
+    render(s);
+    noteInterruption(s);
+    if (dirty) saveDraft();
+  }
+  $('pauseResume').addEventListener('click', resumeExam);
+  // Pendant une pause, le serveur est interrogé plus souvent : la reprise est vue en 3 s au plus.
+  (function schedulePing() {
+    setTimeout(async () => { await ping(); schedulePing(); }, paused ? 3000 : PING_MS);
+  })();
+
   render(state);
+  if (state.suspended) pause('suspended');
+  else noteInterruption(state);
 })();
 </script>
 {% endblock %}

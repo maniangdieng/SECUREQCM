@@ -24,6 +24,7 @@ from datetime import timedelta
 from functools import wraps
 from contextlib import nullcontext
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
@@ -35,8 +36,9 @@ from django.views.decorators.http import require_POST, require_http_methods
 
 from ..models import Exam, ExamEnrollment, Question, Option, Attempt, Response, SecurityEvent
 from ..permissions import role, can_authorize_resume
-from ..services import (RESUME_EVENT, VIOLATION_LABELS, audit, build_grading, exam_max_score, exam_window_message,
-                        grade_summary, locked_attempts, advance, close_attempt, apply_deadlines)
+from ..services import (RESUME_EVENT, TIME_GRANTED_EVENT, VIOLATION_LABELS, audit, build_grading, exam_max_score,
+                        exam_window_message, grade_summary, locked_attempts, advance, close_attempt, apply_deadlines,
+                        question_time_seconds, shift_deadlines)
 
 SECURITY_EVENTS = set(VIOLATION_LABELS)
 INFO_EVENTS = {"FOCUS_LOSS", "WINDOW_RESIZE"}  # journalisés pour information, jamais comptés
@@ -97,6 +99,10 @@ def attempt_state(attempt):
         "question_remaining": max(0, int((attempt.question_deadline - now).total_seconds())),
         "global_remaining": max(0, int((attempt.global_deadline - now).total_seconds())),
         "violations": counted_violations(attempt).count(),
+        # Imprévus : examen suspendu par l'enseignant, interruption qui vient de se terminer (temps rendu).
+        "suspended": bool(attempt.exam.suspended_at),
+        "interruption": getattr(attempt, "interruption", None),
+        "pause_left": max(0, settings.EXAM_PAUSE_LIMIT_MINUTES * 60 - attempt.paused_seconds),
     }
 
 
@@ -186,6 +192,7 @@ def start_exam(request, exam_id):
                 "exam": exam, "question_count": len(questions), "max_score": exam_max_score(exam),
                 "confirmation_missing": request.method == "POST",
                 "scoring_rule": Exam.SCORING_RULES[exam.multiple_scoring],
+                "pause_limit_minutes": settings.EXAM_PAUSE_LIMIT_MINUTES,
             })
         attempt = _create_attempt(exam, request.user, questions)
     return redirect("take_exam", attempt_id=attempt.id)
@@ -208,7 +215,7 @@ def _create_attempt(exam, student, questions):
         option_orders[str(q.id)] = [o.id for o in opts]
     return Attempt.objects.create(exam=exam, student=student, question_order=order, option_orders=option_orders,
                                   global_deadline=global_deadline, question_started_at=now,
-                                  question_deadline=first_question_deadline,
+                                  question_deadline=first_question_deadline, last_seen_at=now,
                                   grading_snapshot=build_grading(exam, questions))
 
 
@@ -219,10 +226,11 @@ def take_exam(request, attempt_id):
         if attempt.status == Attempt.TERMINATED_SECURITY:
             messages.error(request, "Cette tentative a été clôturée après deux violations. La reprise de l'examen n'est pas autorisée.")
             return redirect("student_dashboard")
-        apply_deadlines(attempt)
+        apply_deadlines(attempt, present=True)
     if attempt.status != Attempt.IN_PROGRESS:
         return render(request, "qcm/finished.html", finished_score_context(attempt))
-    return render(request, "qcm/take_exam.html", {"attempt": attempt, "state": attempt_state(attempt)})
+    return render(request, "qcm/take_exam.html", {"attempt": attempt, "state": attempt_state(attempt),
+                                                  "pause_limit_minutes": settings.EXAM_PAUSE_LIMIT_MINUTES})
 
 
 @json_login_required
@@ -236,7 +244,9 @@ def submit_answer_api(request, attempt_id):
         attempt = get_object_or_404(locked_attempts(), pk=attempt_id, student=request.user)
         if attempt.status != Attempt.IN_PROGRESS:
             return JsonResponse(attempt_state(attempt), status=409)
-        apply_deadlines(attempt)
+        apply_deadlines(attempt, present=True)
+        if attempt.exam.suspended_at:  # rien ne change pendant une suspension
+            return JsonResponse(attempt_state(attempt), status=409)
         # Réponse portant sur une autre question (double clic, onglet ancien, envoi arrivé après
         # l'échéance) : rien n'est enregistré, on renvoie simplement la question courante.
         if attempt.status == Attempt.IN_PROGRESS and _is_current_question(request, attempt):
@@ -253,13 +263,27 @@ def save_answer(request, attempt_id):
     """Sauvegarde automatique (#23) : enregistre la sélection en cours sans changer de question."""
     with transaction.atomic():
         attempt = get_object_or_404(locked_attempts(), pk=attempt_id, student=request.user)
-        apply_deadlines(attempt)
-        if attempt.status != Attempt.IN_PROGRESS or not _is_current_question(request, attempt):
+        apply_deadlines(attempt, present=True)
+        if (attempt.status != Attempt.IN_PROGRESS or attempt.exam.suspended_at
+                or not _is_current_question(request, attempt)):
             return JsonResponse(attempt_state(attempt), status=409)
         error = _store_selection(request, attempt)
         if error is not None:
             return error
     return JsonResponse({"status": attempt.status, "saved": True})
+
+
+@json_login_required
+@require_POST
+def heartbeat(request, attempt_id):
+    """
+    Signe de vie envoyé par la page toutes les 10 s : sans lui, le serveur ne peut pas savoir qu'une copie est
+    interrompue (coupure de courant, réseau). Renvoie l'état à jour (temps, suspension, temps rendu).
+    """
+    with transaction.atomic():
+        attempt = get_object_or_404(locked_attempts(), pk=attempt_id, student=request.user)
+        apply_deadlines(attempt, present=True)
+    return JsonResponse(attempt_state(attempt))
 
 
 def _log_event(attempt, event_type, violation_count, **details):
@@ -275,8 +299,10 @@ def security_event(request, attempt_id):
         # Verrou sur la tentative : deux événements quasi simultanés (onglet + plein écran)
         # sont traités l'un après l'autre, ce qui rend l'anti-doublon fiable.
         attempt = get_object_or_404(locked_attempts(), pk=attempt_id, student=request.user)
-        apply_deadlines(attempt)  # un événement reçu après la fin du temps ne change plus rien
-        if attempt.status != Attempt.IN_PROGRESS or event not in SECURITY_EVENTS | INFO_EVENTS:
+        apply_deadlines(attempt, present=True)  # un événement reçu après la fin du temps ne change plus rien
+        # Pendant une suspension, les étudiants peuvent devoir quitter la salle : rien n'est compté.
+        if (attempt.status != Attempt.IN_PROGRESS or attempt.exam.suspended_at
+                or event not in SECURITY_EVENTS | INFO_EVENTS):
             return JsonResponse({"status": attempt.status})
         violations = counted_violations(attempt)
         if event in INFO_EVENTS:
@@ -340,7 +366,11 @@ def authorize_resume(request, attempt_id):
     attempt.global_deadline = now + global_left
     attempt.question_started_at = now
     attempt.question_deadline = min(attempt.global_deadline, now + question_left)
-    attempt.save(update_fields=["status", "ended_at", "global_deadline", "question_started_at", "question_deadline"])
+    # L'attente avant le retour de l'étudiant n'est pas une interruption : le décompte reprend à son retour.
+    attempt.last_seen_at = None
+    attempt.interrupted_at = None
+    attempt.save(update_fields=["status", "ended_at", "global_deadline", "question_started_at", "question_deadline",
+                                "last_seen_at", "interrupted_at"])
     audit(request.user, "Reprise autorisée", attempt, reason)
     _log_event(attempt, RESUME_EVENT, 0,  # le compteur repart à zéro
                by_id=request.user.id, by=request.user.get_full_name() or request.user.username, reason=reason,
@@ -348,4 +378,70 @@ def authorize_resume(request, attempt_id):
     minutes, seconds = divmod(int(global_left.total_seconds()), 60)
     messages.success(request, f"Reprise autorisée : {attempt.student.get_full_name() or attempt.student.username} "
                               f"dispose de {minutes} min {seconds:02d} s. Le compteur de violations repart à zéro.")
+    return back
+
+
+# --------------------------------------------------------------------------- #
+# Vue enseignant : temps supplémentaire après un imprévu
+# --------------------------------------------------------------------------- #
+MAX_GRANTED_MINUTES = 240
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def grant_time(request, attempt_id):
+    """
+    Ajoute du temps à une copie en cours, ou rouvre une copie close parce que le temps était écoulé
+    (par exemple après une coupure plus longue que la limite des interruptions). Motif obligatoire.
+    """
+    attempt = get_object_or_404(locked_attempts().select_related("student"), pk=attempt_id)
+    if not can_authorize_resume(request.user, attempt):
+        return HttpResponseForbidden("Action réservée à l'enseignant de l'examen ou à l'administration.")
+    back = redirect("attempt_result_detail", attempt_id=attempt.id)
+    reason = request.POST.get("reason", "").strip()[:500]
+    try:
+        minutes = int(request.POST.get("minutes", ""))
+    except ValueError:
+        minutes = 0
+    if attempt.status not in (Attempt.IN_PROGRESS, Attempt.TIME_EXPIRED):
+        messages.error(request, "Du temps ne peut être accordé qu'à une copie en cours ou close parce que le temps "
+                                "était écoulé.")
+        return back
+    if attempt.exam.is_archived:
+        messages.error(request, "L'examen est archivé : la copie ne peut plus être modifiée.")
+        return back
+    if not 1 <= minutes <= MAX_GRANTED_MINUTES:
+        messages.error(request, f"Indiquez un nombre de minutes entre 1 et {MAX_GRANTED_MINUTES}.")
+        return back
+    if not reason:
+        messages.error(request, "Indiquez le motif : il est conservé dans le journal de la copie.")
+        return back
+    reopened = attempt.status == Attempt.TIME_EXPIRED
+    now = timezone.now()
+    if reopened:
+        if Attempt.objects.filter(exam=attempt.exam, student=attempt.student, status=Attempt.IN_PROGRESS).exists():
+            messages.error(request, "Une autre tentative est déjà en cours pour cet étudiant.")
+            return back
+        # La copie reprend à la question où le temps s'est arrêté ; ses réponses sont conservées.
+        attempt.status = Attempt.IN_PROGRESS
+        attempt.ended_at = None
+        attempt.global_deadline = now + timedelta(minutes=minutes)
+        attempt.question_started_at = now
+        attempt.question_deadline = min(attempt.global_deadline,
+                                        now + timedelta(seconds=question_time_seconds(attempt)))
+        # L'attente avant le retour de l'étudiant n'est pas une interruption : le décompte reprend à son retour.
+        attempt.last_seen_at = None
+        attempt.interrupted_at = None
+    else:
+        shift_deadlines(attempt, minutes * 60)
+    attempt.save(update_fields=["status", "ended_at", "global_deadline", "question_started_at", "question_deadline",
+                                "last_seen_at", "interrupted_at"])
+    who = request.user.get_full_name() or request.user.username
+    audit(request.user, "Temps accordé", attempt, f"{minutes} min : {reason}")
+    _log_event(attempt, TIME_GRANTED_EVENT, counted_violations(attempt).count(),
+               by_id=request.user.id, by=who, reason=reason, minutes=minutes, reopened=reopened)
+    name = attempt.student.get_full_name() or attempt.student.username
+    messages.success(request, f"{minutes} min accordée{'s' if minutes > 1 else ''} à {name}"
+                              + (" : la copie est rouverte." if reopened else "."))
     return back

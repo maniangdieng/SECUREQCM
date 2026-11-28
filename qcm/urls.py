@@ -59,6 +59,8 @@ urlpatterns = [
     path("teacher/exams/<int:exam_id>/delete/", views.delete_exam, name="delete_exam"),
     path("teacher/exams/<int:exam_id>/settings/", views.update_exam_settings, name="update_exam_settings"),
     path("teacher/exams/<int:exam_id>/close/", views.close_exam, name="close_exam"),
+    path("teacher/exams/<int:exam_id>/suspend/", views.suspend_exam, name="suspend_exam"),
+    path("teacher/exams/<int:exam_id>/resume/", views.resume_exam, name="resume_exam"),
     path("teacher/exams/<int:exam_id>/archive/", views.archive_exam, name="archive_exam"),
     path("teacher/exams/<int:exam_id>/question/add/", views.add_question, name="add_question"),
     path("teacher/exams/<int:exam_id>/question/<int:question_id>/edit/", views.edit_question, name="edit_question"),
@@ -82,6 +84,7 @@ urlpatterns = [
     path("teacher/exams/<int:exam_id>/results/print/", views.print_exam_results, name="print_exam_results"),
     path("teacher/attempts/<int:attempt_id>/results/", views.attempt_result_detail, name="attempt_result_detail"),
     path("teacher/attempts/<int:attempt_id>/authorize-resume/", views.authorize_resume, name="authorize_resume"),
+    path("teacher/attempts/<int:attempt_id>/grant-time/", views.grant_time, name="grant_time"),
     path("teacher/import-qcm/", views.import_qcm, name="import_qcm"),
     path("teacher/import-qcm/preview/", views.import_qcm_preview, name="import_qcm_preview"),
 
@@ -95,4 +98,5 @@ urlpatterns = [
     path("attempt/<int:attempt_id>/answer.json", views.submit_answer_api, name="submit_answer_api"),
     path("attempt/<int:attempt_id>/save.json", views.save_answer, name="save_answer"),
     path("attempt/<int:attempt_id>/event/", views.security_event, name="security_event"),
+    path("attempt/<int:attempt_id>/ping.json", views.heartbeat, name="exam_heartbeat"),
 ]

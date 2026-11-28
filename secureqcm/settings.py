@@ -183,3 +183,6 @@ DEFAULT_FROM_EMAIL = os.getenv("DJANGO_DEFAULT_FROM_EMAIL", "Secure QCM <ne-pas-
 # Import de QCM : limite applicative des fichiers téléversés (15 Mo).
 DATA_UPLOAD_MAX_MEMORY_SIZE = 16 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 16 * 1024 * 1024
+
+# Imprévus pendant un examen : temps rendu au plus, par copie, après des coupures (courant, réseau, panne).
+EXAM_PAUSE_LIMIT_MINUTES = int(os.getenv("EXAM_PAUSE_LIMIT_MINUTES", "15"))

@@ -22,6 +22,10 @@ def generate_class_code():
     return _random_code(7)
 
 
+# Sans contact de la page d'examen au-delà (elle en envoie un toutes les 10 s), la copie est interrompue.
+ABSENCE_SECONDS = 30
+
+
 # Un administrateur ne se connecte pas avec Google : sans mot de passe, il ne pourrait plus entrer.
 ADMIN_NEEDS_PASSWORD = "Ce compte n'a pas de mot de passe : définissez-en un avant d'en faire un administrateur."
 
@@ -126,6 +130,9 @@ class Exam(models.Model):
     # Deux façons de fermer un examen : clôture manuelle par l'enseignant (closed_at, #25) et
     # fenêtre programmée (opens_at / closes_at, #9). window_state() décide pour les deux.
     closed_at = models.DateTimeField("Date de clôture", null=True, blank=True)
+    # Suspension par l'enseignant (alerte, coupure dans la salle) : le temps de toutes les copies en cours
+    # est arrêté jusqu'à la reprise, et aucune nouvelle copie ne démarre.
+    suspended_at = models.DateTimeField("Suspendu depuis", null=True, blank=True)
     opens_at = models.DateTimeField("Ouverture", null=True, blank=True)
     closes_at = models.DateTimeField("Fermeture", null=True, blank=True)
     results_published = models.BooleanField("Notes publiées", default=False)
@@ -236,6 +243,20 @@ class Attempt(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     # Règle, barème et bonnes réponses figés au démarrage (cahier §4.5).
     grading_snapshot = models.JSONField(default=dict, blank=True)
+    # Imprévus (coupure de courant ou de réseau, panne) : services.settle_presence().
+    last_seen_at = models.DateTimeField("Dernier contact", null=True, blank=True)
+    interrupted_at = models.DateTimeField("Interrompue depuis", null=True, blank=True)
+    paused_seconds = models.PositiveIntegerField("Temps rendu après des interruptions (s)", default=0)
+    suspended_seconds = models.PositiveIntegerField("Temps de suspension de l'examen (s)", default=0)
+
+    @property
+    def unreachable(self):
+        """Copie en cours sans nouvelles de la page depuis plus de ABSENCE_SECONDS (affiché à l'enseignant)."""
+        if self.status != self.IN_PROGRESS or self.exam.suspended_at:
+            return False
+        if self.interrupted_at:
+            return True
+        return bool(self.last_seen_at) and (timezone.now() - self.last_seen_at).total_seconds() > ABSENCE_SECONDS
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["exam", "student"], condition=models.Q(status="IN_PROGRESS"),

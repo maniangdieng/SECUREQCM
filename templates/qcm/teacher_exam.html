@@ -13,6 +13,13 @@
   <div class="actions">
     {% if exam.published %}
       <a class="btn" href="{% url 'exam_results' exam.id %}">Voir les résultats</a>
+      {% if exam.published and not exam.is_archived %}
+        {% if exam.suspended_at %}
+        <form method="post" action="{% url 'resume_exam' exam.id %}">{% csrf_token %}<input type="hidden" name="next" value="exam"><button class="btn" type="submit">Reprendre l'examen</button></form>
+        {% else %}
+        <form method="post" action="{% url 'suspend_exam' exam.id %}" data-confirm="Suspendre l'examen ? Le temps s'arrête pour toutes les copies en cours, jusqu'à ce que vous cliquiez sur « Reprendre l'examen ».">{% csrf_token %}<input type="hidden" name="next" value="exam"><button class="btn ghost" type="submit">Suspendre</button></form>
+        {% endif %}
+      {% endif %}
       {% if not exam.closed_at and not exam.is_archived %}
       <form method="post" action="{% url 'close_exam' exam.id %}" data-confirm="Clôturer l'examen ? Plus aucune nouvelle tentative ne sera possible. Les tentatives en cours pourront se terminer.">{% csrf_token %}<button class="btn ghost" type="submit">Clôturer</button></form>
       {% endif %}
@@ -21,6 +28,7 @@
     {% endif %}
   </div>
 </div>
+{% if exam.suspended_at %}<div class="alert warning">Examen suspendu depuis {{ exam.suspended_at|date:"H:i" }} : le temps est arrêté pour toutes les copies en cours et aucune copie ne peut démarrer. Cliquez sur « Reprendre l'examen » quand la situation est rétablie.</div>{% endif %}
 {% if exam.description %}<p>{{ exam.description|linebreaksbr }}</p>{% endif %}
 
 <div class="layout-side">
