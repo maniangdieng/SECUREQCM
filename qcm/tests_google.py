@@ -273,7 +273,7 @@ class FirstSignInTests(GoogleTestCase):
     def test_abandoned_signup_expires(self):
         """Poste partagé : la personne suivante ne doit pas terminer l'inscription commencée par une autre."""
         self.google()
-        with patch("time.time", return_value=time.time() + 6 * 60):
+        with patch("time.time", return_value=time.time() + 11 * 60):
             response = self.client.get(SIGNUP)
             self.assertRedirects(response, "/accounts/login/", fetch_redirect_response=False)
             self.assertIn("expiré", texts(response))
@@ -283,7 +283,7 @@ class FirstSignInTests(GoogleTestCase):
 
     def test_signup_stays_open_for_a_few_minutes(self):
         self.google()
-        with patch("time.time", return_value=time.time() + 4 * 60):
+        with patch("time.time", return_value=time.time() + 9 * 60):
             self.client.post(SIGNUP, student_form())
         self.assertEqual(User.objects.count(), 1)
 

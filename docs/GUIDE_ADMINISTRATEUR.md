@@ -79,8 +79,9 @@ Le super-administrateur peut aussi voir et supprimer les tentatives dans `/admin
 ### Mot de passe redemandé dans l'application
 
 Changer son e-mail, lier Google ou changer son mot de passe demande le mot de passe actuel. Après le même nombre
-d'erreurs, ces trois actions sont refusées au compte pendant la même durée, sans bloquer sa connexion. Chaque erreur
-est au **journal des opérations** (« Mot de passe actuel incorrect »). Le refus s'arrête seul à la fin du délai :
+d'erreurs de suite, ces trois actions sont refusées au compte pendant la même durée, sans bloquer sa connexion. Chaque
+erreur est au **journal des opérations** (« Mot de passe actuel incorrect ») ; un bon mot de passe donné ensuite y est
+noté (« Mot de passe actuel confirmé ») et remet le compte à zéro. Le refus s'arrête seul à la fin du délai :
 `axes_reset_username` ne le lève pas. Ces essais restent limités avec `AXES_ENABLED=0`.
 
 ## Classes

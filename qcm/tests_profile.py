@@ -81,6 +81,19 @@ class ProfileTests(TestCase):
         # Chaque erreur est au journal ; les envois refusés ensuite n'y ajoutent rien.
         self.assertEqual(AuditLog.objects.filter(actor=user).count(), settings.AXES_FAILURE_LIMIT)
 
+    def test_right_password_resets_the_count(self):
+        """Comme à la connexion : un bon mot de passe efface les erreurs qui le précèdent."""
+        user = self.make_user("etudiant", "STUDENT")
+        for _ in range(2):
+            for _ in range(settings.AXES_FAILURE_LIMIT - 1):
+                self.assertContains(self.change_email("faux"), "Mot de passe actuel incorrect")
+            self.assertRedirects(self.change_email(OLD_PASSWORD), reverse("profile"))
+        # La limite vaut toujours ensuite, et le journal garde chaque erreur.
+        self.use_up_password_attempts()
+        self.assertContains(self.change_email(OLD_PASSWORD), "Trop de mots de passe incorrects")
+        self.assertEqual(AuditLog.objects.filter(actor=user, action="Mot de passe actuel incorrect").count(),
+                         3 * settings.AXES_FAILURE_LIMIT - 2)
+
     def test_limit_ends_after_the_delay(self):
         user = self.make_user("etudiant", "STUDENT")
         self.use_up_password_attempts()

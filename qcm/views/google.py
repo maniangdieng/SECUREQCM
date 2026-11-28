@@ -29,7 +29,7 @@ from ..permissions import is_admin
 from ..services import audit, enroll_student_in_level_exams, password_error
 from .auth import STUDENT_WELCOME, set_up_new_account
 
-SIGNUP_SECONDS = 5 * 60  # pour valider « Compléter mon profil »
+SIGNUP_SECONDS = 10 * 60  # pour valider « Compléter mon profil »
 
 
 def google_enabled(view):
