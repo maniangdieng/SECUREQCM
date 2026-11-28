@@ -156,14 +156,19 @@ class SuspensionTests(InterruptionFixture):
 
     def test_suspension_stops_the_time_of_every_copy_without_using_the_limit(self):
         self.suspend(5)
+        question = self.current_question()
         with self.later(200):
             state = self.ping()
             self.assertTrue(state["suspended"])
-            self.assertEqual(self.answer_json().status_code, 409)  # rien n'est enregistré
+            self.assertNotIn("question", state)  # la page la masque, le serveur ne l'envoie pas
+            self.assertNotIn("question", self.client.get(self.base).context["state"])
+            self.assertEqual(self.answer_json(question).status_code, 409)  # rien n'est enregistré
             self.assertEqual(self.violation()["status"], "IN_PROGRESS")  # ni compté
         self.attempt.refresh_from_db()
         self.assertEqual((self.attempt.current_index, self.attempt.responses.count()), (0, 0))
         self.assertFalse(SecurityEvent.objects.filter(event_type="TAB_SWITCH").exists())
+        ignored = SecurityEvent.objects.get(event_type="VIOLATION_IGNORED")  # mais visible au journal
+        self.assertEqual((ignored.details["event"], ignored.details["reason"]), ("TAB_SWITCH", "examen suspendu"))
         self.resume(605)
         self.assertEqual(self.shift(), 600)
         self.assertEqual((self.attempt.suspended_seconds, self.attempt.paused_seconds), (600, 0))

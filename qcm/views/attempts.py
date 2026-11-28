@@ -45,6 +45,7 @@ INFO_EVENTS = {"FOCUS_LOSS", "WINDOW_RESIZE"}  # journalisés pour information, 
 MAX_VIOLATIONS = 2
 VIOLATION_DEBOUNCE_SECONDS = 3
 IGNORED_EVENT = "VIOLATION_IGNORED"
+SUSPENDED_REASON = "examen suspendu"
 
 
 # --------------------------------------------------------------------------- #
@@ -76,6 +77,12 @@ def attempt_state(attempt):
     """État sérialisable de la tentative, consommé par le JavaScript de take_exam.html."""
     if attempt.status != Attempt.IN_PROGRESS:
         return {"status": attempt.status, "redirect": reverse("take_exam", args=[attempt.id])}
+    if attempt.exam.suspended_at:
+        # Suspension : la page masque la question, le serveur ne l'envoie pas non plus.
+        return {"status": attempt.status, "suspended": True, "index": attempt.current_index + 1,
+                "total": len(attempt.question_order), "violations": counted_violations(attempt).count(),
+                "interruption": None,
+                "pause_left": max(0, settings.EXAM_PAUSE_LIMIT_MINUTES * 60 - attempt.paused_seconds)}
     now = timezone.now()
     q = _question_for(attempt)
     order = attempt.option_orders.get(str(q.id), [])
@@ -300,11 +307,15 @@ def security_event(request, attempt_id):
         # sont traités l'un après l'autre, ce qui rend l'anti-doublon fiable.
         attempt = get_object_or_404(locked_attempts(), pk=attempt_id, student=request.user)
         apply_deadlines(attempt, present=True)  # un événement reçu après la fin du temps ne change plus rien
-        # Pendant une suspension, les étudiants peuvent devoir quitter la salle : rien n'est compté.
-        if (attempt.status != Attempt.IN_PROGRESS or attempt.exam.suspended_at
-                or event not in SECURITY_EVENTS | INFO_EVENTS):
+        if attempt.status != Attempt.IN_PROGRESS or event not in SECURITY_EVENTS | INFO_EVENTS:
             return JsonResponse({"status": attempt.status})
         violations = counted_violations(attempt)
+        if attempt.exam.suspended_at:
+            # Les étudiants peuvent devoir quitter la salle : rien n'est compté, mais l'enseignant le voit au journal.
+            if event in SECURITY_EVENTS:
+                _log_event(attempt, IGNORED_EVENT, violations.count(), source="browser-client",
+                           event=event, reason=SUSPENDED_REASON)
+            return JsonResponse({"status": Attempt.IN_PROGRESS, "suspended": True})
         if event in INFO_EVENTS:
             # ponytail: une ligne par type toutes les 3 s ; un client modifié peut insister,
             # plafonner par tentative si le journal grossit trop.

@@ -243,7 +243,8 @@
 
   // ---------------------------------------------------------------- Sécurité (issue #2)
   async function reportViolation(type) {
-    if (!started || finished || reporting || paused) return;
+    // Pendant une suspension, le serveur journalise sans compter ; hors ligne, l'envoi échouerait.
+    if (!started || finished || reporting || paused === 'offline') return;
     reporting = true;
     lastViolation = performance.now();
     const data = new FormData(securityForm);
@@ -288,10 +289,10 @@
   $('endOk').addEventListener('click', () => { window.location.href = URLS.home; });
 
   document.addEventListener('fullscreenchange', () => {
-    if (started && !finished && !paused && !document.fullscreenElement) reportViolation('FULLSCREEN_EXIT');
+    if (started && !finished && !document.fullscreenElement) reportViolation('FULLSCREEN_EXIT');
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && started && !finished && !paused && !hidden) { hidden = true; reportViolation('TAB_SWITCH'); }
+    if (document.hidden && started && !finished && !hidden) { hidden = true; reportViolation('TAB_SWITCH'); }
     if (!document.hidden) hidden = false;
   });
 
@@ -431,9 +432,8 @@
     setTimeout(async () => { await ping(); schedulePing(); }, paused ? 3000 : PING_MS);
   })();
 
-  render(state);
-  if (state.suspended) pause('suspended');
-  else noteInterruption(state);
+  if (state.suspended) pause('suspended');  // pas de question dans l'état : affichée à la reprise
+  else { render(state); noteInterruption(state); }
 })();
 </script>
 {% endblock %}
