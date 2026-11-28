@@ -53,7 +53,7 @@ Caddy s'en charge à la place de Django. Tout autre avertissement est à corrige
 Vérifications dans un navigateur :
 
 1. `http://adresse` redirige vers `https://adresse`.
-2. La page de connexion s'affiche sans alerte de certificat.
+2. La page d'accueil s'affiche sans alerte de certificat.
 3. La connexion et un enregistrement (par exemple créer une classe) fonctionnent.
 4. `http://adresse:8000` ne répond plus.
 

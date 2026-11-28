@@ -43,7 +43,7 @@
   <h2 id="steps-title">Un examen en quatre étapes</h2>
   <ol class="steps-list">
     <li><h3>Créer la classe</h3><p>L'enseignant ouvre sa classe. Elle reçoit un code de 7 caractères à partager avec ses étudiants.</p></li>
-    <li><h3>Préparer l'examen</h3><p>Questions à choix unique ou multiple, saisies une à une ou importées depuis un fichier Excel. Durée, barème et dates d'ouverture se règlent avant la publication.</p></li>
+    <li><h3>Préparer l'examen</h3><p>Questions à choix unique ou multiple, saisies une à une ou importées depuis un fichier PDF, Word, Excel ou JSON. Durée, barème et dates d'ouverture se règlent avant la publication.</p></li>
     <li><h3>Passer l'examen</h3><p>L'étudiant entre le code d'accès, passe en plein écran et répond. Pas de retour en arrière : chaque réponse est enregistrée au fil de l'eau.</p></li>
     <li><h3>Publier les notes</h3><p>Les copies sont corrigées automatiquement. L'enseignant consulte les résultats, puis décide quand les étudiants voient leur note.</p></li>
   </ol>
@@ -55,10 +55,10 @@
     <p>Les règles sont affichées avant le début de l'examen. L'étudiant sait exactement ce qui compte comme une violation, et l'enseignant voit tout ce qui s'est passé.</p>
   </div>
   <ul class="secure-list">
-    <li>{% include "qcm/_icon.html" with name="fullscreen" %}<div><strong>Plein écran obligatoire</strong><span>Quitter le plein écran, changer d'onglet ou d'application est une violation.</span></div></li>
+    <li>{% include "qcm/_icon.html" with name="fullscreen" %}<div><strong>Plein écran obligatoire</strong><span>Quitter le plein écran, changer d'onglet ou passer plus de 2 secondes sur une autre application est une violation.</span></div></li>
     <li>{% include "qcm/_icon.html" with name="admin" %}<div><strong>Un avertissement, puis la clôture</strong><span>La première violation affiche un avertissement. La deuxième clôture la copie.</span></div></li>
     <li>{% include "qcm/_icon.html" with name="people" %}<div><strong>Filigrane au nom de l'étudiant</strong><span>Son nom et son matricule couvrent l'écran pendant toute l'épreuve.</span></div></li>
-    <li>{% include "qcm/_icon.html" with name="review" %}<div><strong>Tout est journalisé</strong><span>Pertes de focus et redimensionnements sont notés pour l'enseignant, sans pénaliser l'étudiant.</span></div></li>
+    <li>{% include "qcm/_icon.html" with name="review" %}<div><strong>Tout est journalisé</strong><span>Les pertes de focus de moins de 2 secondes et les redimensionnements sont notés pour l'enseignant, sans pénaliser l'étudiant.</span></div></li>
   </ul>
 </section>
 
