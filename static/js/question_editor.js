@@ -271,10 +271,11 @@
   // Ce qui n'est pas (encore) en base : bloque la publication et avertit avant de quitter la page.
   // Écran et base peut-être différents sans moyen de le savoir ici (duplication à la réponse perdue) : seul un
   // rechargement le dit. Ce message ne disparaît pas avec celui de la carte.
+  const dropping = new Set();  // cartes retirées dont la suppression n'est pas confirmée
   let mustReload = "";
   function unsaved() {
     return questions.filter((q) => q.saving || q.timer || q.retry || q.status === "error" || q.status === "dirty"
-      || isPending(q)).length + (orderBusy || orderError ? 1 : 0) + (mustReload ? 1 : 0);
+      || isPending(q)).length + (orderBusy || orderError ? 1 : 0) + (mustReload ? 1 : 0) + dropping.size;
   }
 
   function refreshHeader() {
@@ -282,7 +283,7 @@
     const count = `${questions.length} question${questions.length > 1 ? "s" : ""}`;
     summary.textContent = `${count} · ${fmtPoints(total)} point${total > 1 ? "s" : ""} au total`;
     if (pageCount) pageCount.textContent = count;
-    const saving = questions.some((q) => q.saving || q.timer) || orderBusy;
+    const saving = questions.some((q) => q.saving || q.timer) || orderBusy || dropping.size;
     const failed = questions.filter((q) => q.status === "error").length;
     const pending = questions.filter(isPending).length;
     status.className = "qe-status";
@@ -402,6 +403,7 @@
       if (e.network && questions.includes(q)) {
         q.retry = setTimeout(() => { q.retry = null; save(q); }, RETRY_MS[Math.min(q.attempt++, RETRY_MS.length - 1)]);
       } else if (e.network && !q.id) await dropUnconfirmed(q);  // supprimée pendant cet envoi
+      else if (!q.id) dropping.delete(q);  // création refusée : rien à supprimer
     } finally {
       q.saving = false;
       paintMessage(q);
@@ -454,6 +456,7 @@
     clearTimeout(q.retry); q.retry = null;
     q.removedAt = questions.indexOf(q);
     questions.splice(q.removedAt, 1);
+    if (q.id || q.sent || q.saving) dropping.add(q);
     activeKey = null;
     renderAll();
     // Pas encore en base : si sa création est en cours, save() la supprimera dès qu'elle aura un identifiant.
@@ -465,6 +468,7 @@
   async function dropUnconfirmed(q) {
     try { q.id = (await post(root.dataset.saveUrl, q.sent)).question.id; }
     catch (e) {
+      dropping.delete(q);
       questions.splice(Math.min(q.removedAt, questions.length), 0, q);
       q.status = "error"; q.error = `Suppression non effectuée : ${oneShot(e, "supprimez-la de nouveau pour réessayer")}`;
       renderAll(); refreshHeader();
@@ -480,6 +484,7 @@
       q.status = "error"; q.error = `Suppression non effectuée : ${oneShot(e, "supprimez-la de nouveau pour réessayer")}`;
       renderAll();
     }
+    dropping.delete(q);
     refreshHeader();
     // Un envoi d'ordre parti pendant la suppression a vu deux listes différentes et abandonné : on le relance.
     await syncOrder();
