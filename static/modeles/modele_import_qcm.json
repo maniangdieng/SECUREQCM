@@ -1,0 +1,24 @@
+{
+  "questions": [
+    {
+      "text": "Combien de bits contient un octet ?",
+      "type": "SINGLE",
+      "points": 1,
+      "options": [
+        {"text": "4", "correct": false},
+        {"text": "8", "correct": true},
+        {"text": "16", "correct": false}
+      ]
+    },
+    {
+      "text": "Lesquels sont des langages de programmation ?",
+      "type": "MULTIPLE",
+      "points": 2,
+      "options": [
+        {"text": "Python", "correct": true},
+        {"text": "HTTP", "correct": false},
+        {"text": "Java", "correct": true}
+      ]
+    }
+  ]
+}

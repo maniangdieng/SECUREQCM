@@ -82,11 +82,16 @@ Sans JavaScript, la page affiche l'ancien formulaire (**Modifier**, **↑**, **�
 2. **Analyser et prévisualiser** : relire chaque question, corriger, **Retirer** les questions mal lues.
 3. **Créer l'examen en brouillon**.
 
+La page d'import montre le format attendu et propose trois modèles à télécharger :
+[Word](../static/modeles/modele_import_qcm.docx), [Excel](../static/modeles/modele_import_qcm.xlsx) et
+[JSON](../static/modeles/modele_import_qcm.json).
+
 Formats reconnus :
 
-- PDF et Word : une proposition par ligne (`A)`, `B)`, …), avec éventuellement `Réponse : B`.
-- Excel : colonnes **Question**, **A** à **D** (jusqu'à **H**), **Réponse**. Un modèle se trouve dans
-  [`qcm_data/modele_import_qcm.xlsx`](../qcm_data/modele_import_qcm.xlsx).
+- PDF et Word : des questions numérotées (`1.`, `2.`, …), une proposition par ligne (`A)`, `B)`, …), avec
+  éventuellement `Réponse : B`. Dans Word, taper les numéros et les lettres à la main : les listes automatiques ne
+  sont pas lues.
+- Excel : colonnes **Question**, **A** à **D** (jusqu'à **H**), **Réponse**.
 - Un PDF **scanné** (image) n'est pas lu.
 - JSON :
 

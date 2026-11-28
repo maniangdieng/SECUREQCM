@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Importer un QCM{% endblock %}
 {% block content %}
 <div class="page-head">
@@ -55,10 +56,28 @@
 
   <aside class="card flat">
     <h3>Format attendu</h3>
-    <p class="small"><strong>PDF / Word :</strong> numéro de question, énoncé, puis propositions sur des lignes distinctes : <code>A)</code>, <code>B)</code>, <code>C)</code>, <code>D)</code>. Ligne facultative <code>Réponse : B</code>.</p>
+    <p class="small">Téléchargez un modèle, remplacez les questions par les vôtres, puis importez le fichier.</p>
+
+    <p class="small"><strong>PDF / Word :</strong> numéro de question, énoncé, puis propositions sur des lignes distinctes, de <code>A)</code> à <code>H)</code>. Ligne facultative <code>Réponse : B</code>.</p>
+    <pre id="exemple-texte" class="small" style="white-space:pre-wrap">1. Combien de bits contient un octet ?
+A) 4
+B) 8
+C) 16
+Réponse : B
+
+2. Lesquels sont des langages de programmation ?
+A) Python
+B) HTTP
+C) Java
+Réponse : A, C</pre>
+    <p class="small">Dans Word, tapez les numéros et les lettres à la main : les listes automatiques ne sont pas lues. Pour un PDF, enregistrez ce document Word au format PDF.</p>
+    <p><a class="btn ghost sm" href="{% static 'modeles/modele_import_qcm.docx' %}" download>Modèle Word</a></p>
+
     <p class="small"><strong>Excel :</strong> une question par ligne, colonnes <code>Question</code>, <code>A</code>, <code>B</code>, <code>C</code>, <code>D</code> (jusqu'à <code>H</code>), <code>Réponse</code> (ex. <code>A</code> ou <code>A,C</code>).</p>
+    <p><a class="btn ghost sm" href="{% static 'modeles/modele_import_qcm.xlsx' %}" download>Modèle Excel</a></p>
+
     <p class="small"><strong>JSON :</strong> encodage UTF-8. <code>type</code> (<code>SINGLE</code> ou <code>MULTIPLE</code>) et <code>points</code> (1 par défaut) sont facultatifs.</p>
-    <pre class="small" style="overflow-x:auto">{"questions": [
+    <pre class="small" style="white-space:pre-wrap">{"questions": [
   {"text": "2 + 2 ?",
    "type": "SINGLE",
    "points": 1,
@@ -67,7 +86,9 @@
      {"text": "5", "correct": false}
    ]}
 ]}</pre>
-    <p class="small muted">Modèle : <code>qcm_data/modele_import_qcm.xlsx</code>. Les PDF scannés (images) ne sont pas lus : OCR non inclus.</p>
+    <p><a class="btn ghost sm" href="{% static 'modeles/modele_import_qcm.json' %}" download>Modèle JSON</a></p>
+
+    <p class="small muted">Les PDF scannés (images) ne sont pas lus : OCR non inclus.</p>
   </aside>
 </div>
 {% endblock %}

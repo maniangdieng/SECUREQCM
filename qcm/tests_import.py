@@ -1,10 +1,12 @@
 """Import de sujets : format JSON et signalement des questions invalides (issue #26)."""
 import io
 import json
+import re
 import tempfile
 from decimal import Decimal
 from pathlib import Path
 
+from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import CommandError, call_command
 from django.test import TestCase
@@ -279,3 +281,31 @@ class ImportCommandTests(TestCase):
         self.assertIn("Question 1 : aucune bonne réponse", str(caught.exception))
         self.assertIn("Question 2 : énoncé vide", str(caught.exception))
         self.assertEqual(Exam.objects.count(), 0)
+
+
+class TemplateFilesTests(ImportTestCase):
+    """Les modèles proposés sur la page d'import doivent s'importer tels quels."""
+    NAMES = [f"modele_import_qcm.{extension}" for extension in ("xlsx", "docx", "json")]
+
+    def test_page_offers_each_template(self):
+        response = self.client.get(URL)
+
+        for name in self.NAMES:
+            self.assertContains(response, f'/static/modeles/{name}" download')
+
+    def test_each_template_imports(self):
+        for name in self.NAMES:
+            with self.subTest(name):
+                data = (Path(settings.BASE_DIR) / "static" / "modeles" / name).read_bytes()
+                questions = importers.parse_uploaded_questions(SimpleUploadedFile(name, data))
+                importers.check_questions(questions)
+                self.assertGreaterEqual(len(questions), 2)
+
+    def test_text_example_on_page_imports(self):
+        html = self.client.get(URL).content.decode()
+        example = re.search(r'id="exemple-texte"[^>]*>(.*?)</pre>', html, re.S).group(1)
+
+        questions = importers.parse_text_questions(example)
+        importers.check_questions(questions)
+
+        self.assertEqual([q["correct"] for q in questions], [["B"], ["A", "C"]])

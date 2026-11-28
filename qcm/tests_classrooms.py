@@ -282,7 +282,7 @@ class SecurityHardeningTests(TestCase):
         from django.conf import settings
         from django.core.files.uploadedfile import SimpleUploadedFile
         from .importers import parse_uploaded_questions
-        data = (Path(settings.BASE_DIR) / "qcm_data" / "modele_import_qcm.xlsx").read_bytes()
+        data = (Path(settings.BASE_DIR) / "static" / "modeles" / "modele_import_qcm.xlsx").read_bytes()
         questions = parse_uploaded_questions(SimpleUploadedFile("modele.xlsx", data))
         self.assertEqual(len(questions), 2)
         self.assertEqual(questions[1]["correct"], ["A", "B", "D"])
