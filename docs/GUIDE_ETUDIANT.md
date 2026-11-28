@@ -12,13 +12,16 @@ l'administration.
 Après **5 échecs**, la connexion est bloquée **15 minutes** (durée par défaut). Pendant un examen, le signaler au
 surveillant : un administrateur peut lever le blocage.
 
+De même, après 5 erreurs sur le **mot de passe actuel** (changement d'e-mail ou de mot de passe, liaison Google), ces
+actions sont refusées pendant 15 minutes. La connexion reste possible.
+
 ### Avec Google
 
 Le bouton **Continuer avec Google** n'apparaît que si l'établissement a activé cette connexion.
 
 - **Première fois** : choisir son compte Google, puis remplir **Compléter mon profil** (**Étudiant**, prénom, nom,
-  matricule, niveau). Le compte n'est créé qu'à la validation. L'application attribue un identifiant (en général
-  `prenom.nom`), affiché dans **Mon profil**.
+  matricule, niveau) dans les 5 minutes, sinon recommencer. Le compte n'est créé qu'à la validation. L'application
+  attribue un identifiant (en général `prenom.nom`), affiché dans **Mon profil**.
 - **Déjà un compte avec mot de passe** : ne pas en créer un second. Se connecter avec l'identifiant, puis
   **Mon profil → Lier mon compte Google** (le mot de passe actuel est demandé).
 - **Profil incomplet** : si le matricule ou le niveau manque, ils sont demandés juste après la connexion.

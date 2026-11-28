@@ -93,6 +93,12 @@ class GoogleAdapter(DefaultSocialAccountAdapter):
         # Déjà connecté : le retour de Google ne sert qu'à confirmer son identité, jamais à changer de compte.
         if current.is_authenticated and not (sociallogin.is_existing and sociallogin.user == current):
             _refuse(request, "Ce compte Google n'est pas celui lié à votre compte.", "profile")
+        # Nouveau compte : l'adresse y sera recopiée, Google doit l'avoir vérifiée.
+        if (not sociallogin.is_existing and sociallogin.user.email
+                and not any(address.verified for address in sociallogin.email_addresses)):
+            _refuse(request, "Google n'a pas vérifié cette adresse e-mail : le compte ne peut pas être créé.", "login")
+        # Départ du délai pour « Compléter mon profil » ; suit l'inscription en attente dans la session.
+        sociallogin.state["offered_at"] = time.time()
         if sociallogin.is_existing:
             if is_admin(sociallogin.user):
                 _refuse(request, "Les comptes d'administration se connectent avec leur identifiant et leur "

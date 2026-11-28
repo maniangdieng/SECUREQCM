@@ -14,7 +14,7 @@ from django.urls import reverse
 from ..google import google_account, recent_google_sign_in
 from ..models import Profile
 from ..permissions import is_admin, role
-from ..services import audit, enroll_student_in_level_exams
+from ..services import audit, enroll_student_in_level_exams, password_error
 
 STUDENT_WELCOME = ("Votre compte étudiant a été créé. Rejoignez maintenant vos classes avec le code "
                    "donné par votre enseignant.")
@@ -35,8 +35,8 @@ class EmailForm(forms.ModelForm):
 
     def clean_password(self):
         password = self.cleaned_data["password"]
-        if not self.instance.check_password(password):
-            raise ValidationError("Mot de passe actuel incorrect.")
+        if error := password_error(self.instance, password):
+            raise ValidationError(error)
         return password
 
 

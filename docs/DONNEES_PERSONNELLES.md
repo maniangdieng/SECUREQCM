@@ -27,8 +27,9 @@ aussi les champs envoyés, mot de passe masqué.
 **Connexion avec Google** (facultative). L'application demande à Google le nom et l'adresse e-mail. À la création du
 compte, le prénom et le nom préremplissent le formulaire, et la personne peut les corriger. Le compte lié ne garde
 que l'identifiant chez Google, l'adresse et les dates : ni photo, ni jeton d'accès. Tant que le formulaire de création
-n'est pas validé, les informations renvoyées par Google restent dans la session. Google sait que la personne s'est
-connectée à ce site. Les comptes d'administration n'utilisent pas ce mode.
+n'est pas validé, les informations renvoyées par Google restent dans la session ; passé 5 minutes, il n'est plus
+accepté. Google sait que la personne s'est connectée à ce site. Les comptes d'administration n'utilisent pas ce
+mode.
 
 La page publique `/confidentialite/` résume ces points aux utilisateurs (modèle : `templates/privacy.html`). Elle fait
 partie de ce qui est à valider : la corriger si l'hébergement, les durées ou les destinataires changent.

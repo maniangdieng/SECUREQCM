@@ -1,7 +1,9 @@
 from django import forms
-from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.forms import PasswordChangeForm, UserCreationForm
+from django.views.decorators.debug import sensitive_variables
 
 from .models import Profile
+from .services import password_error
 
 
 class StudentFieldsForm(forms.Form):
@@ -90,3 +92,14 @@ class StudentCompletionForm(StudentFieldsForm):
         data = super().clean()
         self.check_student_fields(data, user=self.user)
         return data
+
+
+class LimitedPasswordChangeForm(PasswordChangeForm):
+    """Changement de mot de passe : les essais sur le mot de passe actuel sont limités."""
+
+    @sensitive_variables("old_password")
+    def clean_old_password(self):
+        old_password = self.cleaned_data["old_password"]
+        if error := password_error(self.user, old_password):
+            raise forms.ValidationError(error)
+        return old_password

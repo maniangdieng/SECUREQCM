@@ -1,6 +1,14 @@
+import threading
+from datetime import timedelta
+
+from django.conf import settings
 from django.contrib.auth.models import User
-from django.test import TestCase
+from django.db import connection
+from django.test import Client, TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.urls import reverse
+from django.utils import timezone
+
+from .models import AuditLog
 
 OLD_PASSWORD = "Ancien-Mot-2026!"
 NEW_PASSWORD = "Nouveau-Mot-2026!"
@@ -53,6 +61,66 @@ class ProfileTests(TestCase):
                 user.refresh_from_db()
                 self.assertEqual(user.email, "ancien@example.com")
 
+    def change_email(self, password):
+        return self.client.post(reverse("profile"), {"email": "nouveau@example.com", "password": password})
+
+    def change_password(self, old_password, url=None):
+        return self.client.post(url or reverse("password_change"), {
+            "old_password": old_password, "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD})
+
+    def use_up_password_attempts(self):
+        for _ in range(settings.AXES_FAILURE_LIMIT):
+            self.assertContains(self.change_email("faux"), "Mot de passe actuel incorrect")
+
+    def test_wrong_passwords_are_limited(self):
+        user = self.make_user("etudiant", "STUDENT")
+        self.use_up_password_attempts()
+        self.assertContains(self.change_email(OLD_PASSWORD), "Trop de mots de passe incorrects")
+        user.refresh_from_db()
+        self.assertEqual(user.email, "ancien@example.com")
+        # Chaque erreur est au journal ; les envois refusés ensuite n'y ajoutent rien.
+        self.assertEqual(AuditLog.objects.filter(actor=user).count(), settings.AXES_FAILURE_LIMIT)
+
+    def test_limit_ends_after_the_delay(self):
+        user = self.make_user("etudiant", "STUDENT")
+        self.use_up_password_attempts()
+        AuditLog.objects.filter(actor=user).update(created_at=timezone.now() - timedelta(minutes=16))
+        self.assertRedirects(self.change_email(OLD_PASSWORD), reverse("profile"))
+
+    def test_limit_does_not_block_sign_in_or_other_accounts(self):
+        self.make_user("etudiant", "STUDENT")
+        self.use_up_password_attempts()
+        self.client.logout()
+        response = self.client.post(reverse("login"), {"username": "etudiant", "password": OLD_PASSWORD})
+        self.assertRedirects(response, "/dashboard/student/", fetch_redirect_response=False)
+        self.make_user("voisin", "STUDENT")
+        self.assertRedirects(self.change_email(OLD_PASSWORD), reverse("profile"))
+
+    @override_settings(AXES_ENABLED=False)
+    def test_limit_holds_when_sign_in_blocking_is_off(self):
+        self.make_user("etudiant", "STUDENT")
+        self.use_up_password_attempts()
+        self.assertContains(self.change_email(OLD_PASSWORD), "Trop de mots de passe incorrects")
+
+    def test_password_change_attempts_are_limited(self):
+        user = self.make_user("etudiant", "STUDENT")
+        for _ in range(settings.AXES_FAILURE_LIMIT):
+            self.assertContains(self.change_password("faux"), "Mot de passe actuel incorrect")
+        self.assertContains(self.change_password(OLD_PASSWORD), "Trop de mots de passe incorrects")
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(OLD_PASSWORD))
+
+    def test_technical_admin_password_change_leads_to_the_limited_page(self):
+        user = self.make_user("technique", "ADMIN")
+        user.is_staff = True
+        user.save(update_fields=["is_staff"])
+        url = reverse("admin:password_change")
+        self.assertRedirects(self.client.get(url), reverse("password_change"))
+        response = self.change_password(OLD_PASSWORD, url)
+        self.assertRedirects(response, reverse("password_change"), fetch_redirect_response=False)
+        user.refresh_from_db()
+        self.assertTrue(user.check_password(OLD_PASSWORD))
+
     def test_only_email_can_be_modified(self):
         user = self.make_user("etudiant", "STUDENT", student_number="MAT-001")
         self.client.post(reverse("profile"), {
@@ -95,3 +163,25 @@ class ProfileTests(TestCase):
         self.assertContains(response, 'class="alert error"')
         user.refresh_from_db()
         self.assertTrue(user.check_password(OLD_PASSWORD))
+
+
+@skipUnlessDBFeature("has_select_for_update")
+class PasswordLimitConcurrencyTests(TransactionTestCase):
+    def test_simultaneous_attempts_stay_within_the_limit(self):
+        user = User.objects.create_user(username="etudiant", password=OLD_PASSWORD)
+        clients = [Client() for _ in range(settings.AXES_FAILURE_LIMIT * 2)]
+        for client in clients:
+            client.force_login(user)
+
+        def attempt(client):
+            try:
+                client.post(reverse("profile"), {"email": "voleur@example.com", "password": "faux"})
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=attempt, args=(client,), daemon=True) for client in clients]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        self.assertEqual(AuditLog.objects.filter(actor=user).count(), settings.AXES_FAILURE_LIMIT)

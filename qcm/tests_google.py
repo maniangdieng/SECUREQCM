@@ -244,6 +244,14 @@ class FirstSignInTests(GoogleTestCase):
         self.assertRedirects(response, "/accounts/login/", fetch_redirect_response=False)
         self.assertIn("adresse e-mail", texts(response))
 
+    def test_unverified_google_address_is_refused(self):
+        for verified in (False, None):
+            with self.subTest(email_verified=verified):
+                response = self.google(email_verified=verified)
+                self.assertRedirects(response, "/accounts/login/", fetch_redirect_response=False)
+                self.assertIn("pas vérifié", texts(response))
+                self.assertRedirects(self.client.get(SIGNUP), "/accounts/login/", fetch_redirect_response=False)
+
     def test_second_submission_creates_no_second_account(self):
         self.google()
         pending = self.client.session["socialaccount_sociallogin"]
@@ -261,6 +269,54 @@ class FirstSignInTests(GoogleTestCase):
         self.assertRedirects(self.client.post(SIGNUP, {"cancel": "1"}), "/accounts/login/")
         self.assertRedirects(self.client.get(SIGNUP), "/accounts/login/")
         self.assertEqual(User.objects.count(), 0)
+
+    def test_abandoned_signup_expires(self):
+        """Poste partagé : la personne suivante ne doit pas terminer l'inscription commencée par une autre."""
+        self.google()
+        with patch("time.time", return_value=time.time() + 6 * 60):
+            response = self.client.get(SIGNUP)
+            self.assertRedirects(response, "/accounts/login/", fetch_redirect_response=False)
+            self.assertIn("expiré", texts(response))
+            self.client.post(SIGNUP, student_form())
+        self.assertEqual((User.objects.count(), SocialAccount.objects.count()), (0, 0))
+        self.assertNotIn("socialaccount_sociallogin", self.client.session)
+
+    def test_signup_stays_open_for_a_few_minutes(self):
+        self.google()
+        with patch("time.time", return_value=time.time() + 4 * 60):
+            self.client.post(SIGNUP, student_form())
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_signed_in_visitor_forgets_the_pending_signup(self):
+        self.make_user("suivant", student_number="E-9")
+        self.google(sub="autre-identite")
+        self.client.post("/accounts/login/", {"username": "suivant", "password": PASSWORD})
+        self.assertRedirects(self.client.get(SIGNUP), "/", fetch_redirect_response=False)
+        self.assertNotIn("socialaccount_sociallogin", self.client.session)
+
+    def test_namesake_registered_at_the_same_instant_gets_the_next_username(self):
+        self.google()
+        User.objects.create_user(username="awa.ndiaye")
+        # L'identifiant était libre à la vérification et pris à l'enregistrement.
+        with patch("qcm.views.google._free_username", side_effect=["awa.ndiaye", "awa.ndiaye2"]):
+            response = self.client.post(SIGNUP, student_form())
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        user = SocialAccount.objects.get().user
+        self.assertEqual((user.username, user.profile.student_number), ("awa.ndiaye2", "E-100"))
+        self.assertEqual(self.session_user(), user)
+
+    def test_same_identity_registered_at_the_same_instant_creates_no_second_account(self):
+        self.google()
+        other = User.objects.create_user(username="awa.ndiaye")
+
+        def registered_meanwhile(*names):
+            SocialAccount.objects.create(user=other, provider="google", uid="google-123")
+            return "awa.ndiaye2"
+
+        with patch("qcm.views.google._free_username", side_effect=registered_meanwhile):
+            response = self.client.post(SIGNUP, student_form())
+        self.assertRedirects(response, "/accounts/login/", fetch_redirect_response=False)
+        self.assertEqual(User.objects.count(), 1)
 
     def test_next_parameter_is_ignored(self):
         self.google(data={"next": "/admin/", "process": "connect"})
@@ -360,6 +416,15 @@ class LinkingTests(GoogleTestCase):
             self.assertRedirects(response, "/accounts/profile/", fetch_redirect_response=False)
             self.assertIn("incorrect", texts(response))
         self.assertEqual(self.client.get(LINK).status_code, 405)
+
+    def test_wrong_passwords_are_limited(self):
+        """Une session restée ouverte ne permet pas d'essayer les mots de passe."""
+        self.client.force_login(self.make_user())
+        for _ in range(settings.AXES_FAILURE_LIMIT):
+            self.client.post(LINK, {"password": "faux"})
+        response = self.client.post(LINK, {"password": PASSWORD})
+        self.assertRedirects(response, "/accounts/profile/", fetch_redirect_response=False)
+        self.assertIn("Trop de mots de passe incorrects", texts(response))
 
     def test_public_button_never_links(self):
         user = self.make_user()
@@ -553,6 +618,46 @@ class TechnicalAdminTests(GoogleTestCase):
                     "/admin/account/emailaddress/"):
             self.assertEqual(self.client.get(url).status_code, 404, url)
         self.assertEqual(self.client.get("/admin/socialaccount/socialaccount/").status_code, 200)
+
+    def test_django_admin_cannot_make_an_account_without_password_administrator(self):
+        target = self.make_user(linked=True, password=None)
+        self.client.force_login(self.make_user("racine", is_superuser=True, is_staff=True, student_number="E-1"))
+        user_data = {"username": target.username, "date_joined_0": "2026-11-28", "date_joined_1": "10:00:00",
+                     "is_active": "on"}
+        profile_data = {"user": target.pk, "role": "ADMIN", "student_number": "E-100", "study_level": "L2"}
+        list_data = {"form-TOTAL_FORMS": "1", "form-INITIAL_FORMS": "1", "form-0-id": target.profile.pk,
+                     "form-0-role": "ADMIN", "_save": "Enregistrer"}
+        profiles = reverse("admin:qcm_profile_changelist") + f"?q={target.username}"
+        for url, data in ((reverse("admin:auth_user_change", args=[target.pk]), {**user_data, "is_staff": "on"}),
+                          (reverse("admin:auth_user_change", args=[target.pk]), {**user_data, "is_superuser": "on"}),
+                          (reverse("admin:qcm_profile_change", args=[target.profile.pk]), profile_data),
+                          (profiles, list_data)):
+            with self.subTest(url=url, data=data):
+                self.assertContains(self.client.post(url, data), "pas de mot de passe")
+                target = User.objects.get(pk=target.pk)
+                self.assertEqual((target.is_staff, target.is_superuser, target.profile.role),
+                                 (False, False, "STUDENT"))
+        target.set_password(PASSWORD)
+        target.save()
+        self.client.post(reverse("admin:auth_user_change", args=[target.pk]), {**user_data, "is_staff": "on"})
+        self.client.post(reverse("admin:qcm_profile_change", args=[target.profile.pk]), profile_data)
+        target = User.objects.get(pk=target.pk)
+        self.assertEqual((target.is_staff, target.profile.role), (True, "ADMIN"))
+
+    def test_django_admin_cannot_disable_an_administrator_password(self):
+        self.client.force_login(self.make_user("racine", is_superuser=True, is_staff=True, student_number="E-1"))
+        staff = self.make_user("chef", is_staff=True, student_number="E-2")
+        admin = self.make_user("direction", student_number="E-3")
+        Profile.objects.filter(user=admin).update(role="ADMIN")
+        student = self.make_user("etudiant", student_number="E-4")
+        disable = {"usable_password": "false", "unset-password": "1"}
+        for target in (staff, admin):
+            with self.subTest(target=target.username):
+                url = reverse("admin:auth_user_password_change", args=[target.pk])
+                self.assertContains(self.client.post(url, disable), "ne se connecte qu&#x27;avec un mot de passe")
+                self.assertTrue(User.objects.get(pk=target.pk).has_usable_password())
+        self.client.post(reverse("admin:auth_user_password_change", args=[student.pk]), disable)
+        self.assertFalse(User.objects.get(pk=student.pk).has_usable_password())
 
 
 class ProfileLevelTests(GoogleTestCase):

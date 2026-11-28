@@ -1,4 +1,5 @@
 """Connexion et inscription avec Google (#47). Toutes ces pages répondent 404 sans les clés Google."""
+import time
 from functools import wraps
 
 from allauth.account.models import EmailAddress
@@ -25,8 +26,10 @@ from ..forms import GoogleSignupForm, StudentCompletionForm
 from ..google import google_account, needs_completion, recent_google_sign_in
 from ..models import Profile
 from ..permissions import is_admin
-from ..services import audit, enroll_student_in_level_exams
+from ..services import audit, enroll_student_in_level_exams, password_error
 from .auth import STUDENT_WELCOME, set_up_new_account
+
+SIGNUP_SECONDS = 5 * 60  # pour valider « Compléter mon profil »
 
 
 def google_enabled(view):
@@ -69,9 +72,15 @@ def _free_username(first_name, last_name):
 def google_signup(request):
     """« Compléter mon profil » : rien n'est créé avant la validation de ce formulaire."""
     if request.user.is_authenticated:
+        clear_pending_signup(request)
         return redirect("home")
     sociallogin = get_pending_signup(request)
     if sociallogin is None:
+        return redirect("login")
+    # Poste partagé : une inscription abandonnée ne doit pas être terminée par la personne suivante.
+    if time.time() - sociallogin.state.get("offered_at", 0) > SIGNUP_SECONDS:
+        clear_pending_signup(request)
+        messages.error(request, "L'inscription avec Google a expiré. Recommencez avec « Continuer avec Google ».")
         return redirect("login")
     if request.method == "POST" and "cancel" in request.POST:
         clear_pending_signup(request)
@@ -103,16 +112,22 @@ def _create_account(request, sociallogin, data):
     is_teacher = data["account_type"] == "TEACHER"
     user = sociallogin.user
     user.first_name, user.last_name = data["first_name"], data["last_name"]
-    user.username = _free_username(user.first_name, user.last_name)
     user.set_unusable_password()
-    try:
-        with transaction.atomic():
-            sociallogin.save(request)
-            # L'adresse est déjà sur le compte : pas de seconde copie dans les tables de la bibliothèque.
-            EmailAddress.objects.filter(user=user).delete()
-            set_up_new_account(user, is_teacher, data["student_number"], data["study_level"])
-    except IntegrityError:  # double envoi simultané
-        return None
+    while True:
+        user.pk = None  # jamais la clé d'un essai annulé
+        user.username = _free_username(user.first_name, user.last_name)
+        try:
+            with transaction.atomic():
+                sociallogin.save(request)
+                # L'adresse est déjà sur le compte : pas de seconde copie dans les tables de la bibliothèque.
+                EmailAddress.objects.filter(user=user).delete()
+                set_up_new_account(user, is_teacher, data["student_number"], data["study_level"])
+            break
+        except IntegrityError:
+            # Un homonyme vient de prendre l'identifiant : on recommence avec le suivant.
+            # Sinon, ce compte Google vient d'être inscrit (double envoi simultané).
+            if not User.objects.filter(username=user.username).exists():
+                return None
     clear_pending_signup(request)
     if not is_teacher:
         messages.success(request, STUDENT_WELCOME)
@@ -145,8 +160,8 @@ def google_link(request):
         return HttpResponseForbidden()
     if google_account(request.user):
         messages.info(request, "Un compte Google est déjà lié à votre compte.")
-    elif not request.user.check_password(request.POST.get("password", "")):
-        messages.error(request, "Mot de passe actuel incorrect.")
+    elif error := password_error(request.user, request.POST.get("password", "")):
+        messages.error(request, error)
     else:
         return _go_to_google(request, "connect", reverse("profile"))
     return redirect("profile")

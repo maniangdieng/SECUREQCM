@@ -4,9 +4,12 @@ from allauth.socialaccount import admin as _social_admin  # noqa: F401
 from allauth.socialaccount.models import SocialApp, SocialToken
 from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
+from django.contrib.auth.forms import AdminPasswordChangeForm, UserChangeForm
 from django.contrib.auth.models import User
-from .models import (Profile, Classroom, ClassroomMembership, Exam, ExamEnrollment, Question, Option,
-                     Attempt, Response, SecurityEvent, AuditLog)
+from django.core.exceptions import ValidationError
+from .models import (ADMIN_NEEDS_PASSWORD, Profile, Classroom, ClassroomMembership, Exam, ExamEnrollment,
+                     Question, Option, Attempt, Response, SecurityEvent, AuditLog)
+from .permissions import is_admin
 
 
 class OptionInline(admin.TabularInline):
@@ -100,6 +103,24 @@ for model in (SocialApp, SocialToken, EmailAddress):
 admin.site.unregister(User)
 
 
+class AccountChangeForm(UserChangeForm):
+    def clean(self):
+        data = super().clean()
+        if (data.get("is_staff") or data.get("is_superuser")) and not self.instance.has_usable_password():
+            raise ValidationError(ADMIN_NEEDS_PASSWORD)
+        return data
+
+
+class AccountPasswordForm(AdminPasswordChangeForm):
+    def clean(self):
+        data = super().clean()
+        if is_admin(self.user) and not data.get("set_usable_password", True):
+            # Erreur posée sur le champ : la page de Django n'affiche pas les erreurs générales.
+            self.add_error("usable_password", "Un administrateur ne se connecte qu'avec un mot de passe : "
+                                              "retirez-lui d'abord ce rôle.")
+        return data
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     """
@@ -107,6 +128,9 @@ class UserAdmin(BaseUserAdmin):
     (Exam.teacher et Classroom.owner sont en PROTECT, issue #4). Django affiche déjà
     la liste des objets protégés ; on ajoute la marche à suivre.
     """
+
+    form = AccountChangeForm
+    change_password_form = AccountPasswordForm
 
     def delete_view(self, request, object_id, extra_context=None):
         user = self.get_object(request, object_id)

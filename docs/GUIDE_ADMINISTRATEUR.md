@@ -55,7 +55,8 @@ sont renseignées sur le serveur. Étudiants et enseignants peuvent alors créer
 - **Les comptes d'administration** (administrateurs et super-administrateur) entrent toujours avec identifiant et mot
   de passe : ni connexion ni liaison Google.
 - **Nommer administrateur** un compte créé avec Google : la personne doit d'abord définir un mot de passe depuis
-  **Mon profil**, sinon l'application refuse.
+  **Mon profil**, sinon l'application refuse, dans `/admin/` aussi. De même, `/admin/` refuse de désactiver le mot de
+  passe d'un administrateur.
 - **Désactiver un compte** bloque aussi sa connexion avec Google.
 - **Personne qui n'a plus accès à son compte Google** et n'a pas de mot de passe : après vérification de son
   identité, le super-administrateur lui en définit un (**Administration technique → Utilisateurs**, ou
@@ -74,6 +75,13 @@ python manage.py axes_reset_username identifiant   # avec Docker : docker compos
 ```
 
 Le super-administrateur peut aussi voir et supprimer les tentatives dans `/admin/`, section **Axes**.
+
+### Mot de passe redemandé dans l'application
+
+Changer son e-mail, lier Google ou changer son mot de passe demande le mot de passe actuel. Après le même nombre
+d'erreurs, ces trois actions sont refusées au compte pendant la même durée, sans bloquer sa connexion. Chaque erreur
+est au **journal des opérations** (« Mot de passe actuel incorrect »). Le refus s'arrête seul à la fin du délai :
+`axes_reset_username` ne le lève pas. Ces essais restent limités avec `AXES_ENABLED=0`.
 
 ## Classes
 

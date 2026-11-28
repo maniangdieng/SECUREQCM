@@ -73,7 +73,7 @@ seules les adresses de `qcm/urls.py` existent.
 |---|---|
 | `google/login/` | départ vers Google (POST) |
 | `google/login/callback/` | retour de Google ; c'est l'adresse à déclarer dans la console Google |
-| `google/signup/` | « Compléter mon profil » ; rien n'est créé avant sa validation |
+| `google/signup/` | « Compléter mon profil » ; rien n'est créé avant sa validation, acceptée pendant 5 minutes |
 | `google/complete/` | matricule ou niveau manquant d'un étudiant connecté avec Google |
 | `google/link/`, `google/unlink/` | lier (mot de passe actuel demandé) et dissocier |
 | `password/set/` | premier mot de passe, dans les 5 minutes qui suivent une connexion Google |
@@ -82,7 +82,12 @@ Règles à conserver :
 
 - Un compte est retrouvé par son identifiant Google, **jamais par l'adresse e-mail** : une adresse identique ne lie rien.
 - Les comptes d'administration n'entrent pas par Google, et un compte sans mot de passe ne peut pas devenir
-  administrateur.
+  administrateur, ni depuis l'application ni depuis `/admin/`, où le mot de passe d'un administrateur ne peut pas non
+  plus être désactivé.
+- Aucun compte n'est créé avec une adresse que Google n'a pas vérifiée.
+- Un mot de passe redemandé à une personne connectée (e-mail, liaison Google, changement de mot de passe) passe par
+  `services.password_error` : mêmes limite et délai que la connexion, comptés à part et par compte dans le journal des
+  opérations. La page de changement de `/admin/` renvoie vers celle de l'application.
 - Le compte lié ne garde que l'adresse e-mail ; le jeton d'accès est écarté dès le retour de Google.
 - La page de retour est choisie par l'application : `?next=` est ignoré.
 - `tests_google.py` ne simule que l'échange du code avec Google.
