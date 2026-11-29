@@ -27,8 +27,12 @@ const document = {
 };
 const window = {addEventListener: on('window:'), location: {}, innerWidth: 800, innerHeight: 600};
 class FormData { constructor() { this.values = {}; } set(k, v) { this.values[k] = v; } }
+let online = true;
 const fetch = async (url, options) => {
-  sent.push(options.body.values.event);
+  if (!online) throw new TypeError('Failed to fetch');
+  const values = options.body.values;
+  if (typeof url === 'string' && url.endsWith('ping.json')) return {status: 200, ok: true, json: async () => JSON.parse(state)};
+  if (values.event) sent.push(values.event + (values.offline ? ':offline' : ''));
   return {status: 200, ok: true, json: async () => ({status: 'IN_PROGRESS', warning: true, count: 1})};
 };
 const setTimeout = (fn, ms) => { timers.push({id: ++nextId, at: now + ms, fn}); return nextId; };
@@ -46,6 +50,8 @@ async function wait(ms) {
 const actions = {
   exit_fullscreen: () => { document.fullscreenElement = null; handlers['document:fullscreenchange'](); },
   leave_window: () => { focused = false; handlers['window:blur'](); },
+  offline: () => { online = false; },
+  online: () => { online = true; },
   hide_tab: () => { focused = false; document.hidden = true; handlers['document:visibilitychange'](); handlers['window:blur'](); },
 };
 new Function('window', 'document', 'fetch', 'FormData', 'setTimeout', 'clearTimeout', 'setInterval', 'performance', script)(
@@ -81,6 +87,16 @@ class OneGestureOneViolationTests(ExamFixture):
 
     def test_leaving_the_window_alone_is_still_reported(self):
         self.assertEqual(self.violations_sent("leave_window", 5000), ["FOCUS_AWAY"])
+
+    def test_violation_without_network_is_sent_when_it_returns(self):
+        # Question encore visible : la violation compte comme d'habitude, envoyée au retour du réseau.
+        self.assertEqual(self.violations_sent("offline", "exit_fullscreen", 5000, "online", 15000),
+                         ["FULLSCREEN_EXIT"])
+
+    def test_violation_during_the_offline_pause_is_sent_marked(self):
+        # Question masquée par la pause : envoyée au retour, marquée pour être journalisée sans compter.
+        self.assertEqual(self.violations_sent("offline", 45000, "hide_tab", 1000, "online", 15000),
+                         ["TAB_SWITCH:offline"])
 
     def test_leaving_the_window_later_is_still_reported(self):
         self.assertEqual(self.violations_sent("exit_fullscreen", 10000, "leave_window", 5000),

@@ -32,8 +32,10 @@
   <h3>Accorder du temps</h3>
   <p class="small">{% if attempt.status == "TIME_EXPIRED" %}La copie a été close parce que le temps était écoulé. Après un
     imprévu (coupure plus longue que la limite des interruptions, panne), vous pouvez la rouvrir avec du temps en
-    plus : l'étudiant repart à la question où il s'est arrêté et ses réponses sont conservées.{% else %}La copie est en
-    cours. Le temps accordé s'ajoute à la question en cours et à l'examen.{% endif %}</p>
+    plus : l'étudiant repart à la question où il s'est arrêté et ses réponses sont conservées. Cette question repart
+    avec son temps normal ; le temps accordé fixe la durée restante de l'examen.{% else %}La copie est en
+    cours. Le temps accordé s'ajoute à la question affichée et à l'examen ; les questions suivantes gardent leur
+    temps normal.{% endif %}</p>
   <form method="post" action="{% url 'grant_time' attempt.id %}" data-confirm="Accorder ce temps à l'étudiant ?">
     {% csrf_token %}
     <div class="row">
@@ -54,7 +56,7 @@
       {% if ev.event_type == "TAB_SWITCH" %}<span class="badge danger">Violation</span> Changement d'onglet
       {% elif ev.event_type == "FULLSCREEN_EXIT" %}<span class="badge danger">Violation</span> Sortie du plein écran
       {% elif ev.event_type == "FOCUS_AWAY" %}<span class="badge danger">Violation</span> Perte de focus prolongée
-      {% elif ev.event_type == "VIOLATION_IGNORED" %}<span class="badge">Ignoré</span> {% if ev.details.reason == "examen suspendu" %}{% if ev.details.event == "TAB_SWITCH" %}Changement d'onglet{% elif ev.details.event == "FULLSCREEN_EXIT" %}Sortie du plein écran{% else %}Perte de focus prolongée{% endif %} pendant la suspension de l'examen, non comptée{% else %}Doublon de la violation précédente (même action){% endif %}
+      {% elif ev.event_type == "VIOLATION_IGNORED" %}<span class="badge">Ignoré</span> {% if ev.details.reason == "examen suspendu" %}{% if ev.details.event == "TAB_SWITCH" %}Changement d'onglet{% elif ev.details.event == "FULLSCREEN_EXIT" %}Sortie du plein écran{% else %}Perte de focus prolongée{% endif %} pendant la suspension de l'examen, non comptée{% elif ev.details.reason == "coupure réseau" %}{% if ev.details.event == "TAB_SWITCH" %}Changement d'onglet{% elif ev.details.event == "FULLSCREEN_EXIT" %}Sortie du plein écran{% else %}Perte de focus prolongée{% endif %} pendant une coupure réseau (question masquée), non comptée{% else %}Doublon de la violation précédente (même action){% endif %}
       {% elif ev.event_type == "FOCUS_LOSS" %}<span class="badge">Information</span> Perte de focus de la fenêtre
       {% elif ev.event_type == "WINDOW_RESIZE" %}<span class="badge">Information</span> Redimensionnement de la fenêtre
       {% elif ev.event_type == "INTERRUPTION" %}<span class="badge info">Interruption</span> Plus de contact avec la page{% if ev.details.until %} pendant {{ ev.details.seconds|duration_label }} : {{ ev.details.credited|duration_label }} rendu{% if ev.details.credited < ev.details.seconds %} (limite atteinte){% endif %}{% else %} : l'étudiant n'est pas revenu{% endif %}

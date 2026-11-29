@@ -4,6 +4,7 @@ from datetime import timedelta
 from unittest import mock
 
 from django.test import override_settings
+from django.urls import reverse
 from django.utils import timezone
 
 from .models import Attempt, ExamEnrollment, SecurityEvent
@@ -120,6 +121,33 @@ class InterruptionTests(InterruptionFixture):
         self.assertEqual(effective_minutes(self.attempt), round(
             (self.attempt.ended_at - self.attempt.started_at - timedelta(seconds=120)).total_seconds() / 60, 2))
 
+    def offline_violation(self, event="TAB_SWITCH"):
+        return self.client.post(self.base + "event/", {"event": event, "offline": "1"}).json()
+
+    def test_violation_during_the_offline_pause_is_logged_without_counting(self):
+        with self.later(120):
+            self.ping()  # fin de la coupure
+        with self.later(125):  # la page envoie ce qu'elle a gardé pendant la pause
+            self.offline_violation()
+            self.offline_violation()
+        self.assertFalse(SecurityEvent.objects.filter(event_type="TAB_SWITCH").exists())
+        ignored = SecurityEvent.objects.get(event_type="VIOLATION_IGNORED")  # une ligne par geste
+        self.assertEqual(ignored.details["reason"], "coupure réseau")
+        self.client.force_login(self.teacher)
+        page = self.client.get(reverse("attempt_result_detail", args=[self.attempt.id]))
+        self.assertContains(page, "pendant une coupure réseau (question masquée), non comptée")
+
+    def test_offline_mark_without_a_recent_interruption_counts_as_usual(self):
+        with self.later(5):
+            self.assertTrue(self.offline_violation()["warning"])  # aucune coupure : violation ordinaire
+        with self.later(120):
+            self.ping()
+        for seconds in range(140, 281, 20):  # la page donne signe de vie normalement
+            with self.later(seconds):
+                self.ping()
+        with self.later(280):  # coupure terminée depuis plus de deux minutes
+            self.assertEqual(self.offline_violation()["status"], "TERMINATED_SECURITY")
+
     def test_teacher_sees_a_disconnected_copy(self):
         self.client.force_login(self.teacher)
         url = f"/teacher/exams/{self.exam.id}/results/"
@@ -177,6 +205,27 @@ class SuspensionTests(InterruptionFixture):
             self.assertFalse(self.ping()["suspended"])
         self.assertEqual((self.shift(), self.attempt.paused_seconds), (600, 0))
 
+    def test_suspension_logs_each_gesture_once(self):
+        self.suspend(5)
+        with self.later(10):
+            for _ in range(5):
+                self.violation()
+        self.assertEqual(SecurityEvent.objects.filter(event_type="VIOLATION_IGNORED").count(), 1)
+
+    def test_no_copy_is_reopened_while_the_exam_is_suspended(self):
+        # À la reprise, la copie rouverte recevrait toute la durée de la suspension en plus.
+        for status, url, data in ((Attempt.TIME_EXPIRED, "grant-time", {"minutes": 5, "reason": "Coupure"}),
+                                  (Attempt.TERMINATED_SECURITY, "authorize-resume", {"reason": "Contestée"})):
+            Attempt.objects.filter(pk=self.attempt.pk).update(status=status, ended_at=timezone.now())
+            self.suspend(5)
+            self.client.force_login(self.teacher)
+            with self.later(20):
+                response = self.client.post(f"/teacher/attempts/{self.attempt.id}/{url}/", data, follow=True)
+            self.assertContains(response, "reprenez l&#x27;examen avant de rouvrir")
+            self.attempt.refresh_from_db()
+            self.assertEqual(self.attempt.status, status)
+            self.resume(30)
+
     def test_copy_does_not_expire_while_the_exam_is_suspended(self):
         self.suspend(5)
         with self.later(3600):
@@ -229,6 +278,29 @@ class GrantTimeTests(InterruptionFixture):
             self.assertIsNone(self.ping()["interruption"])
         self.attempt.refresh_from_db()
         self.assertEqual(self.attempt.paused_seconds, 0)
+
+    def test_time_granted_after_the_deadline_reopens_the_copy(self):
+        # L'échéance passe entre l'affichage de la copie et l'envoi du formulaire.
+        with self.later(3600):
+            self.grant(3)
+            now = timezone.now()
+        self.attempt.refresh_from_db()
+        self.assertEqual(self.attempt.status, Attempt.IN_PROGRESS)
+        self.assertEqual(self.attempt.global_deadline, now + timedelta(minutes=3))
+        self.assertTrue(SecurityEvent.objects.get(event_type=TIME_GRANTED_EVENT).details["reopened"])
+
+    def test_effective_duration_leaves_out_the_time_closed_before_a_reopening(self):
+        Attempt.objects.filter(pk=self.attempt.pk).update(
+            status=Attempt.TIME_EXPIRED, ended_at=self.attempt.started_at + timedelta(minutes=10))
+        with self.later(7200):  # rouverte deux heures après le début
+            self.grant(5)
+        self.client.force_login(self.student)
+        with self.later(7260):
+            for _ in range(self.question_count):
+                self.answer_json()
+        self.attempt.refresh_from_db()
+        self.assertEqual(self.attempt.status, Attempt.COMPLETED)
+        self.assertEqual(effective_minutes(self.attempt), 11)  # 10 min, puis 1 min après la réouverture
 
     def test_reason_and_minutes_are_required(self):
         for minutes, reason in ((5, ""), (0, "Motif"), (241, "Motif"), ("x", "Motif")):

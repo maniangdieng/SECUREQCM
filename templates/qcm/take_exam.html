@@ -108,6 +108,7 @@
   let finished = false;     // examen terminé : plus aucune détection
   let submitting = false;   // une réponse est en cours d'envoi
   let reporting = false;    // un événement de sécurité est en cours d'envoi
+  let renders = 0;          // nombre d'affichages de question : un envoi rejoué ne vaut que pour l'écran d'origine
   let saving = false;       // une sauvegarde automatique est en cours
   let dirty = false;        // la sélection a changé depuis la dernière sauvegarde
   let hidden = false;
@@ -119,6 +120,7 @@
   // ---------------------------------------------------------------- Affichage
   function render(s) {
     state = s;
+    renders++;
     const q = s.question;
     $('qIndex').textContent = s.index;
     $('qTotal').textContent = s.total;
@@ -229,8 +231,10 @@
     } catch (e) {
       // Réseau coupé : on renvoie la même réponse. Si le serveur l'avait déjà reçue,
       // le contrôle question_id l'ignore et renvoie simplement la question suivante.
+      // Après 30 s, la pause prend le relais : le temps est rendu et la question réaffichée au retour.
       $('networkBanner').hidden = false;
-      setTimeout(() => { submitting = false; submitAnswer(); }, 2000);
+      const screen = renders;
+      setTimeout(() => { submitting = false; if (!paused && renders === screen) submitAnswer(); }, 2000);
     }
   }
   form.addEventListener('submit', (event) => {
@@ -242,30 +246,51 @@
   $('confirmCancel').addEventListener('click', () => confirmDialog.close());
 
   // ---------------------------------------------------------------- Sécurité (issue #2)
+  // Sans réseau, une violation est gardée puis envoyée au retour. Commise question visible, elle compte comme
+  // d'habitude ; pendant la pause (question masquée), le serveur la journalise sans la compter.
+  const offlineQueue = [];
   async function reportViolation(type) {
-    // Pendant une suspension, le serveur journalise sans compter ; hors ligne, l'envoi échouerait.
-    if (!started || finished || reporting || paused === 'offline') return;
+    if (!started || finished) return;
+    if (paused === 'offline') return queueOffline(type, true);
+    if (reporting) return;  // pendant une suspension, le serveur journalise sans compter
     reporting = true;
     lastViolation = performance.now();
+    try { await sendViolation(type, false); }
+    catch (e) { queueOffline(type, !!paused); }
+    finally { reporting = false; }
+  }
+  function queueOffline(type, duringPause) {
+    if (offlineQueue.length < 20) offlineQueue.push({type, duringPause});
+  }
+  async function flushOffline() {
+    if (reporting || finished || !offlineQueue.length) return;
+    reporting = true;
+    try {
+      while (offlineQueue.length && !finished) {
+        await sendViolation(offlineQueue[0].type, offlineQueue[0].duringPause);
+        offlineQueue.shift();
+      }
+    } catch (e) { /* toujours hors ligne : nouvel essai au prochain signe de vie */ }
+    finally { reporting = false; }
+  }
+  async function sendViolation(type, duringPause) {
     const data = new FormData(securityForm);
     data.set('event', type);
-    try {
-      const response = await fetch(securityForm.action, {method: 'POST', body: data, credentials: 'same-origin', keepalive: true});
-      if (response.status === 401) return sessionExpired();
-      const result = await response.json();
-      if (result.status === 'TERMINATED_SECURITY') {
-        finished = true;
-        $('endMessage').textContent = result.message || 'Votre examen est clôturé.';
-        if (!endDialog.open) endDialog.showModal();
-        setTimeout(() => { window.location.href = result.redirect || URLS.home; }, 6000);
-      } else if (result.warning) {
-        state.violations = result.count;
-        $('violationBanner').hidden = false;
-        if (!warnDialog.open) warnDialog.showModal();
-      }
-      // result.duplicate : même action détectée deux fois (onglet + plein écran), rien à afficher.
-    } catch (e) { console.error('Événement de sécurité non confirmé par le serveur.', e); }
-    finally { reporting = false; }
+    if (duringPause) data.set('offline', '1');
+    const response = await fetch(securityForm.action, {method: 'POST', body: data, credentials: 'same-origin', keepalive: true});
+    if (response.status === 401) return sessionExpired();
+    const result = await response.json();
+    if (result.status === 'TERMINATED_SECURITY') {
+      finished = true;
+      $('endMessage').textContent = result.message || 'Votre examen est clôturé.';
+      if (!endDialog.open) endDialog.showModal();
+      setTimeout(() => { window.location.href = result.redirect || URLS.home; }, 6000);
+    } else if (result.warning) {
+      state.violations = result.count;
+      $('violationBanner').hidden = false;
+      if (!warnDialog.open) warnDialog.showModal();
+    }
+    // result.duplicate : même action détectée deux fois (onglet + plein écran), rien à afficher.
   }
   async function enterFullscreen() {
     try {
@@ -361,7 +386,7 @@
     pinging = true;
     try {
       const result = await post(URLS.ping, new FormData(securityForm));
-      if (result) applyServerState(result);
+      if (result) { applyServerState(result); flushOffline(); }
     } catch (e) {
       if (!paused && performance.now() - lastContact > OFFLINE_PAUSE_MS) pause('offline');
     } finally { pinging = false; }
@@ -396,6 +421,7 @@
     $('pauseLeft').textContent = kind === 'offline'
       ? 'Temps encore disponible pour les imprévus : ' + duration(state.pause_left || 0) + '.' : '';
     $('pauseResume').hidden = true;
+    $('networkBanner').hidden = true;
     $('fullscreenGate').hidden = true;
     $('examContent').hidden = true;
     $('pausePanel').hidden = false;

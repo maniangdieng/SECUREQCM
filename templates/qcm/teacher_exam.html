@@ -13,7 +13,7 @@
   <div class="actions">
     {% if exam.published %}
       <a class="btn" href="{% url 'exam_results' exam.id %}">Voir les résultats</a>
-      {% if exam.published and not exam.is_archived %}
+      {% if not exam.is_archived %}
         {% if exam.suspended_at %}
         <form method="post" action="{% url 'resume_exam' exam.id %}">{% csrf_token %}<input type="hidden" name="next" value="exam"><button class="btn" type="submit">Reprendre l'examen</button></form>
         {% else %}

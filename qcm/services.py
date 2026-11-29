@@ -499,9 +499,11 @@ def effective_minutes(attempt):
         return None
     spent = attempt.ended_at - attempt.started_at - timedelta(seconds=attempt.paused_seconds + attempt.suspended_seconds)
     for event in attempt.security_events.all():
-        if event.event_type == RESUME_EVENT and "closed_at" in event.details:
+        # Reprise autorisée ou réouverture par « Accorder du temps » : la copie était close entre-temps.
+        if event.event_type in (RESUME_EVENT, TIME_GRANTED_EVENT) and "closed_at" in event.details:
             spent -= event.created_at - datetime.fromisoformat(event.details["closed_at"])
-    return (Decimal(max(int(spent.total_seconds()), 0)) / 60).quantize(Decimal("0.01"))
+    # round() et non int() : les instants enregistrés à quelques microsecondes d'écart ne font pas perdre 1 s.
+    return (Decimal(max(round(spent.total_seconds()), 0)) / 60).quantize(Decimal("0.01"))
 
 
 def violation_detail(attempt):
