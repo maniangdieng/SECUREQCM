@@ -14,8 +14,17 @@
     {% endif %}
     <button class="btn" type="button" data-dialog="dlg-export">Exporter</button>
     <a class="btn ghost" href="{% url 'print_exam_results' exam.id %}">Imprimer / PDF</a>
+    {% if exam.published and not exam.is_archived %}
+      {% if exam.suspended_at %}
+      <form method="post" action="{% url 'resume_exam' exam.id %}">{% csrf_token %}<input type="hidden" name="next" value="results"><button class="btn" type="submit">Reprendre l'examen</button></form>
+      {% else %}
+      <form method="post" action="{% url 'suspend_exam' exam.id %}" data-confirm="Suspendre l'examen ? Le temps s'arrête pour toutes les copies en cours, jusqu'à ce que vous cliquiez sur « Reprendre l'examen ».">{% csrf_token %}<input type="hidden" name="next" value="results"><button class="btn ghost" type="submit">Suspendre</button></form>
+      {% endif %}
+    {% endif %}
   </div>
 </div>
+
+{% if exam.suspended_at %}<div class="alert warning">Examen suspendu depuis {{ exam.suspended_at|date:"H:i" }} : le temps est arrêté pour toutes les copies en cours et aucune copie ne peut démarrer. Cliquez sur « Reprendre l'examen » quand la situation est rétablie.</div>{% endif %}
 
 {% include "qcm/_results_stats.html" %}
 
@@ -28,7 +37,7 @@
       <td><strong>{{ r.attempt.student.get_full_name|default:r.attempt.student.username }}</strong><div class="muted small">{{ r.attempt.student.username }}</div></td>
       <td class="mono small">{{ r.attempt.student.profile.student_number|default:"—" }}</td>
       <td class="small">{{ r.attempt.started_at|date:"d/m/Y H:i" }}</td>
-      <td><span class="badge {% if r.attempt.status == 'TERMINATED_SECURITY' %}danger{% elif r.attempt.status == 'IN_PROGRESS' %}info{% else %}ok{% endif %}">{{ r.attempt.get_status_display }}</span></td>
+      <td><span class="badge {% if r.attempt.status == 'TERMINATED_SECURITY' %}danger{% elif r.attempt.status == 'IN_PROGRESS' %}info{% else %}ok{% endif %}">{{ r.attempt.get_status_display }}</span>{% if r.attempt.unreachable %} <span class="badge warning" title="La page de l'étudiant ne répond plus : son temps est arrêté, dans la limite prévue.">Déconnecté</span>{% endif %}</td>
       <td>{{ r.attempt.violation_count }}</td>
       <td>{{ r.right_count }} / {{ r.wrong_count }} / {{ r.blank_count }}</td>
       <td>{{ r.score|floatformat:2 }} / {{ r.max_score|floatformat:2 }}</td>

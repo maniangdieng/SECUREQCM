@@ -584,6 +584,7 @@ body.exam-mode { background: var(--surface-2); }
 .option input { margin: 0; width: 18px; height: 18px; flex: none; }
 .violation-banner { background: var(--warning-soft); color: var(--warning); border-radius: var(--radius-ctl); padding: 10px 14px; font-weight: 600; margin-bottom: 14px; }
 .gate { text-align: center; padding: 44px 28px; }
+#pausePanel [hidden] { display: none; }  /* .btn impose son display : le bouton de reprise reste caché */
 .gate .big-icon { width: 64px; height: 64px; border-radius: 20px; background: var(--primary-soft); color: var(--primary); display: grid; place-items: center; margin: 0 auto 16px; font-size: 1.6rem; }
 .rules { text-align: left; max-width: 520px; margin: 18px auto; padding-left: 20px; color: var(--ink-2); }
 .rules li { margin-bottom: 6px; }

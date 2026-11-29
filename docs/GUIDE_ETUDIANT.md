@@ -78,9 +78,15 @@ filigrane à votre nom couvre l'écran.
 | Message ou situation | Que faire |
 |---|---|
 | « Connexion au serveur perdue : nouvel essai en cours… » | rester sur la page ; vérifier le réseau ; prévenir le surveillant |
-| « Session expirée » | **Se reconnecter**, rouvrir l'examen, **Reprendre l'examen** ; le temps continue de s'écouler |
-| Page fermée ou appareil éteint | prévenir le surveillant, se reconnecter vite et **Reprendre l'examen** ; fermer la page peut avoir été compté comme une violation |
+| « Connexion perdue : chronomètre arrêté » | ne pas fermer la page ; l'examen reprend seul au retour du réseau. Le temps sans connexion est rendu |
+| « Examen suspendu » | rester sur la page et suivre les consignes du surveillant ; le temps est arrêté pour tous |
+| « Session expirée » | **Se reconnecter**, rouvrir l'examen, **Reprendre l'examen** |
+| Page fermée, appareil éteint, coupure de courant | prévenir le surveillant, se reconnecter vite et **Reprendre l'examen** ; fermer la page soi-même peut avoir été compté comme une violation |
 | Examen clôturé pour sécurité | voir l'enseignant, seul à pouvoir autoriser une reprise (avec l'administration) |
+
+Après 30 secondes sans contact avec le serveur, le temps de votre copie s'arrête ; il vous est rendu à votre retour,
+jusqu'à 15 minutes au total pour l'examen. Vos réponses enregistrées sont conservées. Au-delà, seul l'enseignant
+peut vous accorder du temps. Une violation commise pendant la coupure n'est pas perdue : elle est envoyée au retour.
 
 ## Après l'examen
 
