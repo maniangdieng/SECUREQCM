@@ -204,7 +204,7 @@ def parse_xlsx(uploaded):
         result.append({"number": number, "line": number + has_header, "text": text, "options": opts,
                        "correct": _normalise_answer(answer)})
     if not result:
-        raise ValueError("Aucune ligne de question exploitable. Consultez le modèle Excel fourni dans l'aide.")
+        raise ValueError("Aucune ligne de question exploitable. Téléchargez le modèle Excel sur la page d'import.")
     return result
 
 
