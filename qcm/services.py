@@ -328,10 +328,37 @@ def answer_counts(attempt, grading):
 GRADED_STATUSES = [Attempt.COMPLETED, Attempt.TIME_EXPIRED, Attempt.TERMINATED_SECURITY]
 PASS_MARK = Decimal("10")  # note sur 20 à partir de laquelle une copie est réussie
 
-RESULT_HEADER = ["Identifiant examen", "Examen", "Identifiant", "Matricule", "Nom", "Prénom", "Statut",
-                 "Nature du score", "Motif de clôture", "Début", "Fin", "Durée effective (min)", "Score obtenu",
-                 "Score maximal", "Pourcentage (%)", "Note finale (/20)", "Réponses justes", "Réponses fausses",
-                 "Sans réponse", "Violations", "Détail des violations"]
+# Colonnes de l'export des résultats, dans l'ordre du fichier : (clé dans l'adresse, en-tête).
+EXPORT_COLUMNS = [
+    ("examen_id", "Identifiant examen"), ("examen", "Examen"), ("identifiant", "Identifiant"),
+    ("matricule", "Matricule"), ("nom", "Nom"), ("prenom", "Prénom"), ("statut", "Statut"),
+    ("nature", "Nature du score"), ("motif", "Motif de clôture"), ("debut", "Début"), ("fin", "Fin"),
+    ("duree", "Durée effective (min)"), ("score", "Score obtenu"), ("score_max", "Score maximal"),
+    ("pourcentage", "Pourcentage (%)"), ("note", "Note finale (/20)"), ("justes", "Réponses justes"),
+    ("fausses", "Réponses fausses"), ("sans_reponse", "Sans réponse"), ("violations", "Violations"),
+    ("detail_violations", "Détail des violations"),
+]
+RESULT_HEADER = [label for _, label in EXPORT_COLUMNS]
+# Fenêtre « Exporter » : cases regroupées par thème, et modèles qui les cochent d'un coup.
+EXPORT_GROUPS = [
+    ("Étudiant", ["matricule", "nom", "prenom", "identifiant"]),
+    ("Note", ["note", "score", "score_max", "pourcentage"]),
+    ("Copie", ["statut", "nature", "motif", "debut", "fin", "duree"]),
+    ("Réponses", ["justes", "fausses", "sans_reponse"]),
+    ("Surveillance", ["violations", "detail_violations"]),
+    ("Examen", ["examen_id", "examen"]),
+]
+EXPORT_PRESETS = {
+    "notes": ["matricule", "nom", "prenom", "note"],
+    "complet": [key for key, _ in EXPORT_COLUMNS],
+}
+
+
+def export_column_indexes(keys):
+    """Positions des colonnes demandées, toujours dans l'ordre du fichier complet. Clés inconnues ignorées ;
+    aucune clé connue : toutes les colonnes (anciens liens sans choix)."""
+    wanted = set(keys)
+    return [i for i, (key, _) in enumerate(EXPORT_COLUMNS) if key in wanted] or list(range(len(EXPORT_COLUMNS)))
 
 
 def exam_attempts(exam):
