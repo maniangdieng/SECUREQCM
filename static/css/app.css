@@ -280,6 +280,11 @@ input:hover, select:hover, textarea:hover { border-color: var(--muted); }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 input[type=checkbox], input[type=radio] { width: auto; margin: 0 8px 0 0; accent-color: var(--accent); box-shadow: none; }
 input[type=file] { padding: 8px; background: var(--surface-2); }
+.pw-field { display: block; position: relative; margin-top: 6px; }
+.pw-field > input { padding-right: 48px; }
+.pw-field > input::-ms-reveal { display: none; }  /* Edge ajoute sinon son propre œil */
+.pw-field > button { position: absolute; right: 4px; top: 0; bottom: 0; margin: auto 0; }
+.pw-field > button .ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 textarea { min-height: 84px; resize: vertical; }
 .code-input { font-family: var(--mono); font-size: 1.25rem; letter-spacing: .15em; text-transform: uppercase; }
 .code-input::placeholder { font-family: var(--font); font-size: .9rem; letter-spacing: 0; text-transform: none; }
