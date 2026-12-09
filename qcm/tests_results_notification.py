@@ -99,6 +99,13 @@ class PublishNotificationTests(ResultsBase):
         self.attempt.refresh_from_db()
         self.assertIsNotNone(self.attempt.results_notified_at)
 
+    def test_title_with_apostrophe_is_not_html_escaped_in_subject_or_text(self):
+        Exam.objects.filter(pk=self.exam.pk).update(title="Devoir d'algèbre & <probas>")
+        self.publish()
+        message = mail.outbox[0]
+        self.assertIn("Devoir d'algèbre & <probas>", message.subject)
+        self.assertIn("Devoir d'algèbre & <probas>", message.body)
+
     def test_student_without_email_is_counted_not_failed(self):
         make_completed_attempt(self.exam, make_user("notif_noemail"), self.question)
         page = self.publish()
