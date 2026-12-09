@@ -129,6 +129,9 @@ class Exam(models.Model):
     opens_at = models.DateTimeField("Ouverture", null=True, blank=True)
     closes_at = models.DateTimeField("Fermeture", null=True, blank=True)
     results_published = models.BooleanField("Notes publiées", default=False)
+    # Bonnes réponses montrées à l'étudiant sur sa copie corrigée : choix de l'enseignant, qui peut
+    # vouloir réutiliser son sujet (« Dupliquer »). Sans corrigé, l'étudiant voit seulement juste / faux.
+    show_correction = models.BooleanField("Corrigé visible par les étudiants", default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     access_code = models.CharField(max_length=12, unique=True, default=generate_exam_code)
     target_level = models.CharField(max_length=12, choices=LEVEL_CHOICES, blank=True, default="")
@@ -236,6 +239,8 @@ class Attempt(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     # Règle, barème et bonnes réponses figés au démarrage (cahier §4.5).
     grading_snapshot = models.JSONField(default=dict, blank=True)
+    # E-mail « vos notes sont publiées » bien envoyé ; vide = à (re)prévenir.
+    results_notified_at = models.DateTimeField("Étudiant prévenu des notes", null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["exam", "student"], condition=models.Q(status="IN_PROGRESS"),
