@@ -83,8 +83,9 @@ def student_exam(request, exam_id):
 @login_required
 def student_correction(request, attempt_id):
     """
-    Copie corrigée de l'étudiant, une fois les notes publiées. Juste / faux par question toujours ;
-    bonnes réponses seulement si l'enseignant a choisi de montrer le corrigé (Exam.show_correction).
+    Copie corrigée de l'étudiant, une fois les notes publiées. Le détail (juste / faux par question) attend
+    la fermeture de l'examen (Exam.copies_visible) ; bonnes réponses seulement si l'enseignant a choisi de
+    montrer le corrigé (Exam.show_correction).
     404 plutôt que 403 : on ne confirme pas l'existence de la copie d'un autre.
     """
     close_expired_attempts(Attempt.objects.filter(pk=attempt_id, student=request.user))
@@ -93,8 +94,10 @@ def student_correction(request, attempt_id):
     if not attempt or not attempt.exam.results_published:
         raise Http404
     grading = grading_of(attempt)
+    visible = attempt.exam.copies_visible  # avant la fermeture : la note seulement
     return render(request, "qcm/student_correction.html", {
-        "attempt": attempt, "exam": attempt.exam, "details": correction_details(attempt, grading),
+        "attempt": attempt, "exam": attempt.exam, "copies_visible": visible,
+        "details": correction_details(attempt, grading) if visible else [],
         "show_answers": attempt.exam.show_correction, **grade_summary(attempt, grading),
     })
 

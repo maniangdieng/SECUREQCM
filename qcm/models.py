@@ -161,6 +161,14 @@ class Exam(models.Model):
         return "OPEN"
 
     @property
+    def copies_visible(self):
+        """
+        Copie détaillée (juste / faux, corrigé) visible par les étudiants : notes publiées ET examen fermé.
+        Tant qu'un camarade peut encore démarrer, une copie détaillée lui donnerait les réponses (revue #59).
+        """
+        return self.results_published and self.window_state() == "AFTER"
+
+    @property
     def is_open(self):
         return self.window_state() == "OPEN"
 

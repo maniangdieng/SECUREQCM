@@ -7,6 +7,7 @@ l'enseignant peut renvoyer aux étudiants non prévenus depuis la page Résultat
 La note n'est jamais écrite dans l'e-mail (donnée personnelle) : seulement un lien vers la copie.
 """
 import logging
+import time
 from collections import namedtuple
 
 from django.conf import settings
@@ -19,7 +20,11 @@ from .models import Attempt
 
 logger = logging.getLogger(__name__)
 
-NotifyReport = namedtuple("NotifyReport", "sent failed no_email")
+NotifyReport = namedtuple("NotifyReport", "sent failed no_email remaining", defaults=(0,))
+
+# gunicorn coupe une requête à 30 s : on cesse d'envoyer après ce budget. Un envoi bloqué peut encore durer
+# EMAIL_TIMEOUT (10 s), d'où une marge. Les étudiants restants gardent « Non prévenu » pour « Renvoyer ».
+SEND_BUDGET_SECONDS = 18
 
 
 def pending_notifications(exam):
@@ -40,16 +45,18 @@ def _message(exam, attempt, request):
     return message
 
 
-def notify_results(exam, request):
+def notify_results(exam, request, budget=SEND_BUDGET_SECONDS):
     """
     Prévient chaque étudiant non encore prévenu : un seul e-mail par étudiant (lien vers sa dernière
-    copie), même s'il a plusieurs tentatives après une reprise. Retourne un NotifyReport.
+    copie), même s'il a plusieurs tentatives après une reprise. S'arrête après `budget` secondes.
+    Retourne un NotifyReport.
     """
+    started = time.monotonic()
     by_student = {}
     for attempt in pending_notifications(exam).order_by("started_at"):
         by_student.setdefault(attempt.student_id, []).append(attempt)
 
-    sent = failed = no_email = 0
+    sent = failed = no_email = remaining = 0
     connection = get_connection()
     try:
         connection.open()
@@ -59,6 +66,10 @@ def notify_results(exam, request):
     try:
         for attempts in by_student.values():
             latest = attempts[-1]
+            if remaining or time.monotonic() - started >= budget:
+                remaining += 1 if latest.student.email else 0
+                no_email += 0 if latest.student.email else 1
+                continue
             if not latest.student.email:
                 no_email += 1
                 continue
@@ -76,7 +87,7 @@ def notify_results(exam, request):
     finally:
         if connection is not None:
             connection.close()
-    return NotifyReport(sent, failed, no_email)
+    return NotifyReport(sent, failed, no_email, remaining)
 
 
 def report_message(report):
@@ -84,6 +95,8 @@ def report_message(report):
     parts = [f"{report.sent} e-mail{'s' if report.sent > 1 else ''} envoyé{'s' if report.sent > 1 else ''}"]
     if report.failed:
         parts.append(f"{report.failed} échec{'s' if report.failed > 1 else ''}")
+    if report.remaining:
+        parts.append(f"{report.remaining} restant{'s' if report.remaining > 1 else ''} (envoi trop long)")
     if report.no_email:
         parts.append(f"{report.no_email} étudiant{'s' if report.no_email > 1 else ''} sans adresse")
     return ", ".join(parts)

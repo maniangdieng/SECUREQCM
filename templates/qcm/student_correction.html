@@ -11,12 +11,17 @@
   </div>
 </div>
 
+{% if not copies_visible %}
+<div class="alert" style="margin-bottom:18px">Le détail de votre copie sera visible à la fermeture de l'examen{% if exam.closes_at %},
+  le {{ exam.closes_at|date:"d/m/Y à H:i" }}{% endif %} : d'autres étudiants peuvent encore composer.</div>
+{% else %}
 {% if not show_answers %}
 <div class="alert" style="margin-bottom:18px">Votre enseignant n'a pas publié le corrigé : vous voyez vos réponses et
   si chaque question est juste ou fausse, sans la solution.</div>
 {% endif %}
 
 {% include "qcm/_correction_questions.html" %}
+{% endif %}
 
 <a class="btn ghost" href="{% url 'student_exam' exam.id %}">Retour à l'examen</a>
 {% endblock %}

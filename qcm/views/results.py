@@ -86,9 +86,10 @@ def publish_results(request, exam_id):
             audit(request.user, "Notes publiées", exam, "corrigé visible" if exam.show_correction else "sans corrigé")
         # Après la transaction : un SMTP en panne ne peut pas annuler la publication.
         report = notify_results(exam, request)
-        level = messages.warning if report.failed else messages.success
-        level(request, f"Les notes sont désormais visibles par les étudiants. {report_message(report)}"
-                       + (" : utilisez « Renvoyer » plus tard." if report.failed else "."))
+        unsent = report.failed or report.remaining
+        (messages.warning if unsent else messages.success)(
+            request, f"Les notes sont désormais visibles par les étudiants. {report_message(report)}"
+                     + (" : utilisez « Renvoyer aux étudiants non prévenus »." if unsent else "."))
     return redirect("exam_results", exam_id=exam.id)
 
 
@@ -104,7 +105,7 @@ def resend_results_notifications(request, exam_id):
         return redirect("exam_results", exam_id=exam.id)
     report = notify_results(exam, request)
     audit(request.user, "Notification des notes renvoyée", exam, report_message(report))
-    (messages.warning if report.failed else messages.success)(request, report_message(report) + ".")
+    (messages.warning if report.failed or report.remaining else messages.success)(request, report_message(report) + ".")
     return redirect("exam_results", exam_id=exam.id)
 
 

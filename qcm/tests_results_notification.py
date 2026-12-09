@@ -37,6 +37,10 @@ class ResultsBase(TestCase):
 
 
 class StudentCorrectionTests(ResultsBase):
+    def setUp(self):
+        super().setUp()
+        Exam.objects.filter(pk=self.exam.pk).update(closed_at=timezone.now())  # copie détaillée : examen fermé
+
     def test_correction_hidden_until_results_published(self):
         self.client.force_login(self.student)
         self.assertEqual(self.client.get(self.correction_url()).status_code, 404)
@@ -78,6 +82,24 @@ class StudentCorrectionTests(ResultsBase):
         self.client.force_login(self.student)
         self.assertNotContains(self.client.get(self.correction_url()), "Journal de sécurité")
 
+    def test_open_exam_shows_grade_but_no_detail(self):
+        """Revue #59 : tant que d'autres peuvent composer, ni juste / faux ni bonnes réponses."""
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True, closed_at=None)
+        self.client.force_login(self.student)
+        page = self.client.get(self.correction_url())
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "/ 20")
+        self.assertContains(page, "à la fermeture de l'examen")
+        self.assertNotContains(page, "bonne réponse")
+        self.assertNotContains(page, "Juste")
+        self.assertNotContains(page, "2 + 2 ?")
+
+    def test_correction_appears_when_scheduled_window_has_closed(self):
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True, closed_at=None,
+                                                    closes_at=timezone.now() - timedelta(minutes=1))
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(self.correction_url()), "bonne réponse")
+
     def test_student_exam_page_links_to_correction_once_published(self):
         self.client.force_login(self.student)
         self.assertNotContains(self.client.get(f"/student/exams/{self.exam.id}/"), self.correction_url())
@@ -105,6 +127,21 @@ class PublishNotificationTests(ResultsBase):
         message = mail.outbox[0]
         self.assertIn("Devoir d'algèbre & <probas>", message.subject)
         self.assertIn("Devoir d'algèbre & <probas>", message.body)
+
+    def test_sending_stops_after_time_budget_and_leaves_rest_pending(self):
+        """Revue #59 : gunicorn coupe à 30 s ; au-delà du budget, les autres restent « Non prévenu »."""
+        make_completed_attempt(self.exam, self.other, self.question)
+        clock = iter([0, 0, 100, 100, 100])  # début, 1er envoi dans le budget, puis budget dépassé
+        with mock.patch("qcm.notifications.time.monotonic", side_effect=lambda: next(clock)):
+            page = self.publish()
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(Attempt.objects.filter(exam=self.exam, results_notified_at__isnull=True).count(), 1)
+        self.assertIn("1 restant", " ".join(str(m) for m in page.wsgi_request._messages))
+
+    def test_publish_dialog_warns_correction_waits_for_closing(self):
+        self.client.force_login(self.teacher)
+        page = self.client.get(f"/teacher/exams/{self.exam.id}/results/")
+        self.assertContains(page, "après la fermeture de l'examen")
 
     def test_student_without_email_is_counted_not_failed(self):
         make_completed_attempt(self.exam, make_user("notif_noemail"), self.question)
@@ -169,6 +206,16 @@ class ResendAndToggleTests(ResultsBase):
         self.exam.refresh_from_db()
         self.assertFalse(self.exam.show_correction)
         self.assertEqual(AuditLog.objects.filter(action__startswith="Corrigé").count(), 2)
+
+    def test_resume_refused_once_copies_are_visible(self):
+        """Revue #59 : rouvrir une tentative après la publication de la copie détaillée la rendrait inutile."""
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, closed_at=timezone.now())
+        Attempt.objects.filter(pk=self.attempt.pk).update(status=Attempt.TERMINATED_SECURITY,
+                                                          global_deadline=timezone.now() + timedelta(hours=1))
+        self.client.force_login(self.teacher)
+        self.client.post(f"/teacher/attempts/{self.attempt.id}/authorize-resume/", {"reason": "coupure"})
+        self.attempt.refresh_from_db()
+        self.assertEqual(self.attempt.status, Attempt.TERMINATED_SECURITY)
 
     def test_student_cannot_toggle_correction(self):
         self.client.force_login(self.student)

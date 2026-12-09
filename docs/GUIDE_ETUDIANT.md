@@ -87,7 +87,7 @@ filigrane à votre nom couvre l'écran.
 Si les notes ne sont pas encore publiées, la page **Copie remise** confirme que la copie est enregistrée. La note
 apparaît quand l'enseignant la publie (ou dès la remise, s'il l'a prévu) ; vous recevez alors un e-mail avec un lien
 vers votre copie. **Voir ma copie corrigée** (page de l'examen) montre vos réponses et si chaque question est juste
-ou fausse ; les bonnes réponses n'apparaissent que si l'enseignant a choisi de publier le corrigé. Les examens terminés se trouvent dans
+ou fausse, une fois l'examen fermé ; les bonnes réponses n'apparaissent que si l'enseignant a choisi de publier le corrigé. Les examens terminés se trouvent dans
 **À faire → Terminés**.
 
 Pour contester une note ou signaler un incident, s'adresser à l'enseignant.
