@@ -1,0 +1,24 @@
+{% comment %}
+Copie question par question. show_answers : surligne les bonnes réponses (enseignant, ou étudiant quand
+l'enseignant montre le corrigé). Sans corrigé, seules les réponses cochées et le verdict par question
+apparaissent : surligner une case cochée « fausse » trahirait la solution d'un choix multiple.
+{% endcomment %}
+{% for d in details %}
+<div class="card">
+  <div class="spread"><h3 class="mb-0">{{ forloop.counter }}. {{ d.question.text }}</h3>
+    {% if not d.response %}<span class="badge">Sans réponse</span>{% elif d.is_right %}<span class="badge ok">✓ Juste</span>{% else %}<span class="badge danger">✗ Incorrect / partiel</span>{% endif %}</div>
+  <ul class="answer-list">
+    {% for o in d.options %}
+    {% if show_answers %}
+    <li class="{% if o.id in d.correct %}correct{% elif o.id in d.selected %}wrong{% endif %}">
+      {% if o.id in d.selected %}<strong>☑</strong>{% else %}☐{% endif %} {{ o.text }}
+      {% if o.id in d.correct %}<span class="opt-correct small"> — bonne réponse</span>{% elif o.id in d.selected %}<span class="opt-wrong small"> — choisie</span>{% endif %}
+    </li>
+    {% else %}
+    <li>{% if o.id in d.selected %}<strong>☑</strong>{% else %}☐{% endif %} {{ o.text }}{% if o.id in d.selected %}<span class="muted small"> — votre réponse</span>{% endif %}</li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  {% if d.response.auto_submitted %}<p class="help">Enregistrée automatiquement (temps écoulé).</p>{% endif %}
+</div>
+{% endfor %}

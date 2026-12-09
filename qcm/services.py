@@ -306,6 +306,23 @@ def grade_summary(attempt, grading=None):
     }
 
 
+def correction_details(attempt, grading=None):
+    """
+    Copie question par question : propositions, réponses cochées, bonnes réponses du barème figé.
+    Partagée par la page enseignant et la copie corrigée de l'étudiant.
+    """
+    grading = grading or grading_of(attempt)
+    responses = {r.question_id: r for r in attempt.responses.all()}
+    details = []
+    for question in attempt.exam.questions.prefetch_related("options").order_by("position"):
+        response = responses.get(question.id)
+        selected = set(response.selected_option_ids) if response else set()
+        correct = set(grading["questions"].get(str(question.id), {}).get("correct", []))
+        details.append({"question": question, "options": list(question.options.all()), "selected": selected,
+                         "correct": correct, "response": response, "is_right": bool(correct) and selected == correct})
+    return details
+
+
 def answer_counts(attempt, grading):
     """Réponses justes, fausses (une réponse partielle en fait partie) et sans réponse d'une copie."""
     selected = {str(r.question_id): set(r.selected_option_ids) for r in attempt.responses.all()}

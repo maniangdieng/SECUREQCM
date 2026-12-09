@@ -1,0 +1,1 @@
+Vos résultats sont disponibles : {{ exam.title }}

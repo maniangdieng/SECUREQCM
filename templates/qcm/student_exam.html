@@ -30,10 +30,12 @@
       {% if a and a.status == "TERMINATED_SECURITY" %}
         <p class="small">Votre tentative a été clôturée pour non-respect des règles. Seul votre enseignant peut autoriser une reprise.</p>
         {% if grade %}<p class="your-grade"><strong>{{ grade.final_grade|floatformat:2 }}</strong> / 20</p>{% elif a and a.status != "IN_PROGRESS" and not exam.results_published %}<p class="small muted">Note pas encore publiée par l'enseignant.</p>{% endif %}
+        {% if grade %}<a class="btn block" href="{% url 'student_correction' a.id %}">Voir ma copie corrigée</a>{% endif %}
 
       {% elif a and a.status != "IN_PROGRESS" %}
         <p class="small">Examen terminé le {{ a.ended_at|date:"j M Y à H:i" }}.</p>
         {% if grade %}<p class="your-grade"><strong>{{ grade.final_grade|floatformat:2 }}</strong> / 20</p>{% elif a and a.status != "IN_PROGRESS" and not exam.results_published %}<p class="small muted">Note pas encore publiée par l'enseignant.</p>{% endif %}
+        {% if grade %}<a class="btn block" href="{% url 'student_correction' a.id %}">Voir ma copie corrigée</a>{% endif %}
 
         <a class="btn ghost block" href="{% url 'take_exam' a.id %}">Voir le résultat</a>
       {% elif en and en.code_verified %}
