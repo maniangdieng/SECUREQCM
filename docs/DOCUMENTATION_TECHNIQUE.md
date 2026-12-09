@@ -153,6 +153,16 @@ Envoi d'e-mails : `DJANGO_EMAIL_BACKEND` (par défaut la console, qui écrit le 
 journaux : **développement uniquement**), `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`,
 `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS`, `DJANGO_DEFAULT_FROM_EMAIL`.
 
+Fournisseur retenu : **Brevo**, par son relais SMTP (aucune bibliothèque en plus) : backend
+`django.core.mail.backends.smtp.EmailBackend`, hôte `smtp-relay.brevo.com`, port `587`, TLS `1`, identifiant =
+« login SMTP » Brevo, mot de passe = **clé SMTP** Brevo (*SMTP & API → SMTP*, pas la clé API), expéditeur = adresse
+d'un expéditeur **vérifié** dans Brevo. Ces e-mails servent à la réinitialisation du mot de passe et à l'avis de
+publication des notes (`qcm/notifications.py`) : envoi synchrone sur une connexion, après la transaction de
+publication ; un échec est journalisé, n'annule rien, et laisse `Attempt.results_notified_at` vide pour le bouton
+« Renvoyer ». La note n'est jamais écrite dans l'e-mail. Copie corrigée de l'étudiant :
+`student/attempts/<id>/correction/` (404 hors propriétaire, copie en cours ou notes non publiées), bonnes réponses
+seulement si `Exam.show_correction`.
+
 ## Commandes
 
 ```bash

@@ -152,7 +152,14 @@ de 20 % sont signalées.
 
 - **Publier les notes** : tant que ce n'est pas fait (et sauf si l'option a été cochée à la création), les étudiants
   voient seulement « Copie remise ». L'examen doit être publié et aucune copie en cours. **La publication ne peut pas
-  être annulée.**
+  être annulée.** Dans la fenêtre de confirmation, la case **Montrer aussi le corrigé** décide si les étudiants voient
+  les bonnes réponses sur leur copie corrigée ; sinon ils voient seulement leurs réponses et juste / faux par
+  question (à préférer si vous comptez réutiliser le sujet). Ce choix se modifie ensuite sur la page Résultats.
+- **E-mail aux étudiants** : à la publication, chaque étudiant ayant remis sa copie reçoit un e-mail avec un lien vers
+  sa copie corrigée (la note n'est pas écrite dans l'e-mail). Un message résume l'envoi (« 24 e-mails envoyés,
+  2 échecs, 1 étudiant sans adresse »). Chaque ligne du tableau indique **Prévenu**, **Non prévenu** ou **Sans
+  e-mail** ; le bouton **Renvoyer aux étudiants non prévenus** relance les envois ratés (ou une copie remise après
+  la publication). Si la note est montrée dès la remise (option de création), aucun e-mail n'est envoyé.
 - **Exporter** ouvre une fenêtre où cocher les colonnes du fichier, puis **Exporter en Excel** ou **Exporter en
   CSV**. Le modèle **Notes seulement** (matricule, nom, prénom, note sur 20) est coché par défaut ; **Tout le
   détail** donne toutes les colonnes (statut, horaires, score, réponses justes et fausses, violations…). Les
