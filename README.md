@@ -15,6 +15,10 @@ un super-administrateur, des enseignants qui créent leurs classes, des étudian
 - **Fichier de test QCM** : `qcm_data/test_10_questions_redondance.xlsx`, 10 questions + redondance.
 - **Tests** : `qcm/tests_exam_lifecycle.py`.
 
+## Avis de notes et copie corrigée
+
+À la publication des notes, e-mail à chaque étudiant (SMTP Brevo, sans la note) avec lien vers sa copie corrigée ; corrigé (bonnes réponses) au choix de l'enseignant (`Exam.show_correction`), renvoi aux non prévenus (`Attempt.results_notified_at`). Migration `0012_results_notification`, tests `qcm/tests_results_notification.py`.
+
 ## Démarrage rapide (développement)
 
 ```bash

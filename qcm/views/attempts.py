@@ -319,6 +319,9 @@ def authorize_resume(request, attempt_id):
     if attempt.exam.is_archived:
         messages.error(request, "L'examen est archivé : la reprise n'est plus possible.")
         return back
+    if attempt.exam.copies_visible:
+        messages.error(request, "Les copies détaillées sont visibles par les étudiants : la reprise n'est plus possible.")
+        return back
     if Attempt.objects.filter(exam=attempt.exam, student=attempt.student, status=Attempt.IN_PROGRESS).exists():
         messages.error(request, "Une autre tentative est déjà en cours pour cet étudiant : rien à reprendre.")
         return back

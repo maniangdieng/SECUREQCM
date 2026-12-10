@@ -1,0 +1,9 @@
+{% autoescape off %}Bonjour {{ student.first_name|default:student.username }},
+
+Votre enseignant a publié les résultats de l'examen « {{ exam.title }} »{% if classroom %} (classe {{ classroom.name }}){% endif %}.
+
+{% if copies_visible %}Consultez votre note et votre copie corrigée (connexion requise) :{% else %}Consultez votre note (connexion requise). Le détail de votre copie sera visible quand l'examen sera fermé et toutes les copies remises :{% endif %}
+{{ url }}
+
+Ce message est envoyé automatiquement par Secure QCM, merci de ne pas y répondre.
+{% endautoescape %}

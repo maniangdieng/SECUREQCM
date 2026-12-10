@@ -152,7 +152,21 @@ de 20 % sont signalées.
 
 - **Publier les notes** : tant que ce n'est pas fait (et sauf si l'option a été cochée à la création), les étudiants
   voient seulement « Copie remise ». L'examen doit être publié et aucune copie en cours. **La publication ne peut pas
-  être annulée.**
+  être annulée.** Dans la fenêtre de confirmation, la case **Montrer aussi le corrigé** décide si les étudiants voient
+  les bonnes réponses sur leur copie corrigée ; sinon ils voient seulement leurs réponses et juste / faux par
+  question (à préférer si vous comptez réutiliser le sujet). Ce choix se modifie ensuite sur la page Résultats.
+  Le détail des copies n'apparaît aux étudiants **qu'une fois l'examen fermé** (clôture ou date de fermeture
+  passée) **et toutes les copies remises** (une tentative commencée avant la fermeture va au bout de sa durée) :
+  avant, ils voient seulement leur note, pour qu'aucun corrigé ne circule pendant que d'autres composent. Une fois
+  les copies visibles, la reprise après violation n'est plus possible. Une fois les notes publiées, un examen
+  fermé ne peut plus être rouvert en repoussant sa date de fermeture.
+- **E-mail aux étudiants** : à la publication, chaque étudiant ayant remis sa copie reçoit un e-mail avec un lien vers
+  sa copie corrigée (la note n'est pas écrite dans l'e-mail). Un message résume l'envoi (« 24 e-mails envoyés,
+  2 échecs, 1 étudiant sans adresse »). Chaque ligne du tableau indique **Prévenu**, **Non prévenu** ou **Sans
+  e-mail** ; le bouton **Renvoyer aux étudiants non prévenus** relance les envois ratés (ou une copie remise après
+  la publication). Si la note est montrée dès la remise (option de création), aucun e-mail n'est envoyé.
+  Pour une très grande classe, l'envoi s'arrête au bout de 18 secondes ; le message indique combien d'étudiants
+  restent à prévenir, et **Renvoyer** continue.
 - **Exporter** ouvre une fenêtre où cocher les colonnes du fichier, puis **Exporter en Excel** ou **Exporter en
   CSV**. Le modèle **Notes seulement** (matricule, nom, prénom, note sur 20) est coché par défaut ; **Tout le
   détail** donne toutes les colonnes (statut, horaires, score, réponses justes et fausses, violations…). Les

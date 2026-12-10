@@ -10,9 +10,10 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from ..models import Exam, Attempt
+from ..notifications import notify_results, pending_notifications, report_message
 from ..permissions import can_manage_exam, can_authorize_resume
 from ..services import (EXPORT_COLUMNS, EXPORT_GROUPS, EXPORT_PRESETS, PASS_MARK, RESULT_HEADER, audit,
-                        close_expired_attempts, export_column_indexes, grade_summary, graded_rows, grading_of,
+                        close_expired_attempts, correction_details, export_column_indexes, grade_summary, graded_rows, grading_of,
                         question_stats, result_rows, results_summary)
 
 
@@ -41,6 +42,8 @@ def exam_results(request, exam_id):
         "question_stats": question_stats(exam),
         "export_groups": [(title, [(key, labels[key]) for key in keys]) for title, keys in EXPORT_GROUPS],
         "export_presets": EXPORT_PRESETS, "default_columns": EXPORT_PRESETS["notes"],
+        "pending_count": (pending_notifications(exam).exclude(student__email="")
+                          .values("student").distinct().count() if exam.results_published else 0),
     })
 
 
@@ -78,9 +81,46 @@ def publish_results(request, exam_id):
     else:
         with transaction.atomic():
             exam.results_published = True
-            exam.save(update_fields=["results_published"])
-            audit(request.user, "Notes publiées", exam)
-        messages.success(request, "Les notes sont désormais visibles par les étudiants.")
+            exam.show_correction = request.POST.get("show_correction") == "on"
+            exam.save(update_fields=["results_published", "show_correction"])
+            audit(request.user, "Notes publiées", exam, "corrigé visible" if exam.show_correction else "sans corrigé")
+        # Après la transaction : un SMTP en panne ne peut pas annuler la publication.
+        report = notify_results(exam, request)
+        unsent = report.failed or report.remaining
+        (messages.warning if unsent else messages.success)(
+            request, f"Les notes sont désormais visibles par les étudiants. {report_message(report)}"
+                     + (" : utilisez « Renvoyer aux étudiants non prévenus »." if unsent else "."))
+    return redirect("exam_results", exam_id=exam.id)
+
+
+@login_required
+@require_POST
+def resend_results_notifications(request, exam_id):
+    """Renvoie l'e-mail « notes publiées » aux seuls étudiants pas encore prévenus (échec SMTP, nouvelle copie)."""
+    exam = get_object_or_404(Exam.objects.select_related("classroom"), pk=exam_id)
+    if not can_manage_exam(request.user, exam):
+        return HttpResponseForbidden("Accès réservé à l'enseignant responsable.")
+    if not exam.results_published:
+        messages.error(request, "Publiez d'abord les notes.")
+        return redirect("exam_results", exam_id=exam.id)
+    report = notify_results(exam, request)
+    audit(request.user, "Notification des notes renvoyée", exam, report_message(report))
+    (messages.warning if report.failed or report.remaining else messages.success)(request, report_message(report) + ".")
+    return redirect("exam_results", exam_id=exam.id)
+
+
+@login_required
+@require_POST
+def toggle_correction(request, exam_id):
+    """Montre ou cache les bonnes réponses sur la copie corrigée des étudiants."""
+    exam = get_object_or_404(Exam, pk=exam_id)
+    if not can_manage_exam(request.user, exam):
+        return HttpResponseForbidden("Accès réservé à l'enseignant responsable.")
+    exam.show_correction = request.POST.get("show_correction") == "on"
+    exam.save(update_fields=["show_correction"])
+    audit(request.user, "Corrigé montré aux étudiants" if exam.show_correction else "Corrigé caché aux étudiants", exam)
+    messages.success(request, "Le corrigé est visible par les étudiants." if exam.show_correction
+                     else "Le corrigé est caché : les étudiants voient seulement juste / faux.")
     return redirect("exam_results", exam_id=exam.id)
 
 
@@ -92,15 +132,7 @@ def attempt_result_detail(request, attempt_id):
     if close_expired_attempts(Attempt.objects.filter(pk=attempt.pk)):
         attempt.refresh_from_db()
     grading = grading_of(attempt)
-    details = []
-    response_map = {r.question_id: r for r in attempt.responses.all()}
-    for q in attempt.exam.questions.prefetch_related("options").order_by("position"):
-        response = response_map.get(q.id)
-        selected = set(response.selected_option_ids) if response else set()
-        options = list(q.options.all())
-        correct = set(grading["questions"].get(str(q.id), {}).get("correct", []))
-        details.append({"question": q, "options": options, "selected": selected, "correct": correct,
-                        "response": response, "is_right": bool(correct) and selected == correct})
+    details = correction_details(attempt, grading)
     return render(request, "qcm/attempt_result_detail.html", {
         "attempt": attempt, "details": details, **grade_summary(attempt, grading),
         "scoring_label": dict(Exam.SCORING_CHOICES)[grading["multiple_scoring"]],

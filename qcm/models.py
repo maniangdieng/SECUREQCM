@@ -129,6 +129,9 @@ class Exam(models.Model):
     opens_at = models.DateTimeField("Ouverture", null=True, blank=True)
     closes_at = models.DateTimeField("Fermeture", null=True, blank=True)
     results_published = models.BooleanField("Notes publiées", default=False)
+    # Bonnes réponses montrées à l'étudiant sur sa copie corrigée : choix de l'enseignant, qui peut
+    # vouloir réutiliser son sujet (« Dupliquer »). Sans corrigé, l'étudiant voit seulement juste / faux.
+    show_correction = models.BooleanField("Corrigé visible par les étudiants", default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     access_code = models.CharField(max_length=12, unique=True, default=generate_exam_code)
     target_level = models.CharField(max_length=12, choices=LEVEL_CHOICES, blank=True, default="")
@@ -156,6 +159,17 @@ class Exam(models.Model):
         if self.opens_at and now < self.opens_at:
             return "BEFORE"
         return "OPEN"
+
+    @property
+    def copies_visible(self):
+        """
+        Copie détaillée (juste / faux, corrigé) visible par les étudiants : notes publiées, examen fermé ET plus
+        aucune copie en cours. Tant qu'un camarade peut encore composer (une tentative commencée avant la
+        fermeture va au bout de sa durée), une copie détaillée lui donnerait les réponses (revue #59).
+        """
+        return (self.results_published and self.window_state() == "AFTER"
+                and not Attempt.objects.filter(exam=self, status=Attempt.IN_PROGRESS,
+                                               global_deadline__gt=timezone.now()).exists())
 
     @property
     def is_open(self):
@@ -236,6 +250,8 @@ class Attempt(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     # Règle, barème et bonnes réponses figés au démarrage (cahier §4.5).
     grading_snapshot = models.JSONField(default=dict, blank=True)
+    # E-mail « vos notes sont publiées » bien envoyé ; vide = à (re)prévenir.
+    results_notified_at = models.DateTimeField("Étudiant prévenu des notes", null=True, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["exam", "student"], condition=models.Q(status="IN_PROGRESS"),
