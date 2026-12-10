@@ -33,8 +33,9 @@ def pending_notifications(exam):
             .exclude(status=Attempt.IN_PROGRESS).select_related("student"))
 
 
-def _message(exam, attempt, request):
+def _message(exam, attempt, request, copies_visible):
     context = {
+        "copies_visible": copies_visible,
         "student": attempt.student, "exam": exam, "classroom": exam.classroom,
         "url": request.build_absolute_uri(reverse("student_correction", args=[attempt.id])),
     }
@@ -52,6 +53,7 @@ def notify_results(exam, request, budget=SEND_BUDGET_SECONDS):
     Retourne un NotifyReport.
     """
     started = time.monotonic()
+    copies_visible = exam.copies_visible  # l'e-mail ne promet pas une copie corrigée encore cachée
     by_student = {}
     for attempt in pending_notifications(exam).order_by("started_at"):
         by_student.setdefault(attempt.student_id, []).append(attempt)
@@ -77,7 +79,7 @@ def notify_results(exam, request, budget=SEND_BUDGET_SECONDS):
                 failed += 1
                 continue
             try:
-                connection.send_messages([_message(exam, latest, request)])
+                connection.send_messages([_message(exam, latest, request, copies_visible)])
             except Exception:
                 failed += 1
                 logger.exception("E-mail de notes non envoyé (examen %s, étudiant %s)", exam.pk, latest.student_id)

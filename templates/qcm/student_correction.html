@@ -13,7 +13,8 @@
 
 {% if not copies_visible %}
 <div class="alert" style="margin-bottom:18px">Le détail de votre copie sera visible à la fermeture de l'examen{% if exam.closes_at %},
-  le {{ exam.closes_at|date:"d/m/Y à H:i" }}{% endif %} : d'autres étudiants peuvent encore composer.</div>
+  le {{ exam.closes_at|date:"d/m/Y à H:i" }}{% endif %}, quand toutes les copies sont remises : d'autres étudiants
+  peuvent encore composer.</div>
 {% else %}
 {% if not show_answers %}
 <div class="alert" style="margin-bottom:18px">Votre enseignant n'a pas publié le corrigé : vous voyez vos réponses et

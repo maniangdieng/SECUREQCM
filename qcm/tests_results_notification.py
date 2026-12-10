@@ -100,6 +100,26 @@ class StudentCorrectionTests(ResultsBase):
         self.client.force_login(self.student)
         self.assertContains(self.client.get(self.correction_url()), "bonne réponse")
 
+    def _running_attempt(self, deadline):
+        now = timezone.now()
+        return Attempt.objects.create(exam=self.exam, student=self.other, question_order=[self.question.id],
+                                      global_deadline=deadline, question_started_at=now, question_deadline=deadline)
+
+    def test_detail_hidden_while_a_classmate_still_composes_after_closing(self):
+        """Revue #59 (2) : une tentative commencée avant la clôture va au bout de sa durée."""
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True)
+        self._running_attempt(timezone.now() + timedelta(minutes=20))
+        self.client.force_login(self.student)
+        page = self.client.get(self.correction_url())
+        self.assertNotContains(page, "bonne réponse")
+        self.assertContains(page, "toutes les copies sont remises")
+
+    def test_expired_running_attempt_does_not_hide_detail(self):
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True)
+        self._running_attempt(timezone.now() - timedelta(minutes=1))
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(self.correction_url()), "bonne réponse")
+
     def test_student_exam_page_links_to_correction_once_published(self):
         self.client.force_login(self.student)
         self.assertNotContains(self.client.get(f"/student/exams/{self.exam.id}/"), self.correction_url())
@@ -142,6 +162,17 @@ class PublishNotificationTests(ResultsBase):
         self.client.force_login(self.teacher)
         page = self.client.get(f"/teacher/exams/{self.exam.id}/results/")
         self.assertContains(page, "après la fermeture de l'examen")
+
+    def test_email_does_not_promise_corrected_copy_while_exam_is_open(self):
+        self.publish()
+        body = mail.outbox[0].body
+        self.assertNotIn("copie corrigée", body)
+        self.assertIn("quand l'examen sera fermé", body)
+
+    def test_email_offers_corrected_copy_once_exam_is_closed(self):
+        Exam.objects.filter(pk=self.exam.pk).update(closed_at=timezone.now())
+        self.publish()
+        self.assertIn("copie corrigée", mail.outbox[0].body)
 
     def test_student_without_email_is_counted_not_failed(self):
         make_completed_attempt(self.exam, make_user("notif_noemail"), self.question)
@@ -216,6 +247,16 @@ class ResendAndToggleTests(ResultsBase):
         self.client.post(f"/teacher/attempts/{self.attempt.id}/authorize-resume/", {"reason": "coupure"})
         self.attempt.refresh_from_db()
         self.assertEqual(self.attempt.status, Attempt.TERMINATED_SECURITY)
+
+    def test_closing_date_cannot_reopen_exam_once_results_published(self):
+        """Revue #59 (2), remarque : rouvrir un examen dont les copies ont pu être vues."""
+        past = timezone.now() - timedelta(hours=1)
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, closes_at=past)
+        future = timezone.localtime(timezone.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+        self.client.force_login(self.teacher)
+        self.client.post(f"/teacher/exams/{self.exam.id}/window/", {"opens_at": "", "closes_at": future})
+        self.exam.refresh_from_db()
+        self.assertEqual(self.exam.closes_at, past)
 
     def test_student_cannot_toggle_correction(self):
         self.client.force_login(self.student)

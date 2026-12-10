@@ -161,7 +161,8 @@ publication des notes (`qcm/notifications.py`) : envoi synchrone sur une connexi
 publication ; un échec est journalisé, n'annule rien, et laisse `Attempt.results_notified_at` vide pour le bouton
 « Renvoyer ». La note n'est jamais écrite dans l'e-mail. Copie corrigée de l'étudiant :
 `student/attempts/<id>/correction/` (404 hors propriétaire, copie en cours ou notes non publiées) ; détail
-seulement quand `Exam.copies_visible` (notes publiées et examen fermé, ce qui bloque aussi la reprise), bonnes
+seulement quand `Exam.copies_visible` (notes publiées, examen fermé et plus aucune tentative en cours dans son
+temps ; bloque aussi la reprise et la réouverture par la date de fermeture), bonnes
 réponses seulement si `Exam.show_correction`. Envoi limité à `SEND_BUDGET_SECONDS` (18 s, sous le délai de 30 s de
 gunicorn) ; les étudiants restants sont prévenus par « Renvoyer ».
 

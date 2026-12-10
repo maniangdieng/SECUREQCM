@@ -122,7 +122,7 @@
         vers sa copie ; la note n'est pas écrite dans l'e-mail. <strong>La publication ne peut pas être annulée.</strong></p>
       <label class="check"><input type="checkbox" name="show_correction"> Montrer aussi le corrigé (les bonnes réponses)</label>
       <p class="small muted">Laissez décoché si vous comptez réutiliser ce sujet. Modifiable ensuite depuis cette page.</p>
-      <p class="small mb-0">Le détail des copies (juste / faux, corrigé) n'apparaît aux étudiants qu'<strong>après la fermeture de l'examen</strong>{% if exam.window_state != "AFTER" %} : il est encore ouvert, la note seule sera visible jusqu'à{% if exam.closes_at %} sa fermeture le {{ exam.closes_at|date:"d/m/Y à H:i" }}{% else %} ce que vous le clôturiez{% endif %}{% endif %}.
+      <p class="small mb-0">Le détail des copies (juste / faux, corrigé) n'apparaît aux étudiants qu'<strong>après la fermeture de l'examen, quand toutes les copies sont remises</strong>{% if exam.window_state != "AFTER" %} : il est encore ouvert, la note seule sera visible jusqu'à{% if exam.closes_at %} sa fermeture le {{ exam.closes_at|date:"d/m/Y à H:i" }}{% else %} ce que vous le clôturiez{% endif %}{% endif %}.
         Une reprise après violation n'est plus possible ensuite.</p>
     </div>
     <div class="dialog-foot">

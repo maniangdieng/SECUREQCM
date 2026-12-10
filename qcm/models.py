@@ -163,10 +163,13 @@ class Exam(models.Model):
     @property
     def copies_visible(self):
         """
-        Copie détaillée (juste / faux, corrigé) visible par les étudiants : notes publiées ET examen fermé.
-        Tant qu'un camarade peut encore démarrer, une copie détaillée lui donnerait les réponses (revue #59).
+        Copie détaillée (juste / faux, corrigé) visible par les étudiants : notes publiées, examen fermé ET plus
+        aucune copie en cours. Tant qu'un camarade peut encore composer (une tentative commencée avant la
+        fermeture va au bout de sa durée), une copie détaillée lui donnerait les réponses (revue #59).
         """
-        return self.results_published and self.window_state() == "AFTER"
+        return (self.results_published and self.window_state() == "AFTER"
+                and not Attempt.objects.filter(exam=self, status=Attempt.IN_PROGRESS,
+                                               global_deadline__gt=timezone.now()).exists())
 
     @property
     def is_open(self):
