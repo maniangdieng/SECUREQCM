@@ -21,6 +21,7 @@
   {% else %}
   <p class="muted">Votre copie a bien été enregistrée. Les notes seront publiées par votre enseignant.</p>
   {% endif %}
-  <a class="btn" href="{% url 'student_dashboard' %}">Retour à mon espace</a>
+  {% if attempt.exam.results_published and attempt.student_id == request.user.id %}<a class="btn" href="{% url 'student_correction' attempt.id %}">Voir ma copie corrigée</a>{% endif %}
+  <a class="btn ghost" href="{% url 'student_dashboard' %}">Retour à mon espace</a>
 </div>
 {% endblock %}

@@ -289,6 +289,17 @@ class GrantTimeTests(InterruptionFixture):
         self.assertEqual(self.attempt.global_deadline, now + timedelta(minutes=3))
         self.assertTrue(SecurityEvent.objects.get(event_type=TIME_GRANTED_EVENT).details["reopened"])
 
+    def test_copy_is_not_reopened_once_detailed_copies_are_visible(self):
+        """Revue #59 : un étudiant qui a vu le corrigé ne doit pas pouvoir recomposer."""
+        Attempt.objects.filter(pk=self.attempt.pk).update(status=Attempt.TIME_EXPIRED, ended_at=timezone.now())
+        self.exam.results_published = True
+        self.exam.closed_at = timezone.now()
+        self.exam.save(update_fields=["results_published", "closed_at"])
+        self.grant(5)
+        self.attempt.refresh_from_db()
+        self.assertEqual(self.attempt.status, Attempt.TIME_EXPIRED)
+        self.assertFalse(SecurityEvent.objects.filter(event_type=TIME_GRANTED_EVENT).exists())
+
     def test_effective_duration_leaves_out_the_time_closed_before_a_reopening(self):
         Attempt.objects.filter(pk=self.attempt.pk).update(
             status=Attempt.TIME_EXPIRED, ended_at=self.attempt.started_at + timedelta(minutes=10))
@@ -337,3 +348,4 @@ class GrantTimeTests(InterruptionFixture):
             self.assertIsNone(self.ping()["interruption"])
         self.attempt.refresh_from_db()
         self.assertEqual(self.attempt.paused_seconds, 0)
+

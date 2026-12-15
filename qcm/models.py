@@ -1,6 +1,8 @@
 import uuid
+from datetime import timedelta
 import secrets
 import string
+from django.conf import settings
 from django.db import models
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
@@ -136,6 +138,9 @@ class Exam(models.Model):
     opens_at = models.DateTimeField("Ouverture", null=True, blank=True)
     closes_at = models.DateTimeField("Fermeture", null=True, blank=True)
     results_published = models.BooleanField("Notes publiées", default=False)
+    # Bonnes réponses montrées à l'étudiant sur sa copie corrigée : choix de l'enseignant, qui peut
+    # vouloir réutiliser son sujet (« Dupliquer »). Sans corrigé, l'étudiant voit seulement juste / faux.
+    show_correction = models.BooleanField("Corrigé visible par les étudiants", default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     access_code = models.CharField(max_length=12, unique=True, default=generate_exam_code)
     target_level = models.CharField(max_length=12, choices=LEVEL_CHOICES, blank=True, default="")
@@ -163,6 +168,29 @@ class Exam(models.Model):
         if self.opens_at and now < self.opens_at:
             return "BEFORE"
         return "OPEN"
+
+    @property
+    def copies_visible(self):
+        """
+        Copie détaillée (juste / faux, corrigé) visible par les étudiants : notes publiées, examen fermé ET plus
+        aucune copie en cours. Tant qu'un camarade peut encore composer (une tentative commencée avant la
+        fermeture va au bout de sa durée), une copie détaillée lui donnerait les réponses (revue #59).
+        Une copie dont l'échéance est passée peut encore reprendre : pendant une suspension (resume_exam lui
+        rend la durée), ou si elle est restée sans nouvelles (settle_presence lui rend son absence, dans la
+        limite EXAM_PAUSE_LIMIT_MINUTES). Elle compte alors comme en cours.
+        """
+        if not (self.results_published and self.window_state() == "AFTER"):
+            return False
+        running = Attempt.objects.filter(exam=self, status=Attempt.IN_PROGRESS)
+        if self.suspended_at:
+            return not running.exists()
+        now = timezone.now()
+        limit = settings.EXAM_PAUSE_LIMIT_MINUTES * 60
+        for deadline, last_seen, paused in running.values_list("global_deadline", "last_seen_at", "paused_seconds"):
+            still_due = deadline + timedelta(seconds=max(0, limit - paused)) if last_seen else deadline
+            if still_due > now:
+                return False
+        return True
 
     @property
     def is_open(self):
@@ -243,6 +271,8 @@ class Attempt(models.Model):
     ended_at = models.DateTimeField(null=True, blank=True)
     # Règle, barème et bonnes réponses figés au démarrage (cahier §4.5).
     grading_snapshot = models.JSONField(default=dict, blank=True)
+    # E-mail « vos notes sont publiées » bien envoyé ; vide = à (re)prévenir.
+    results_notified_at = models.DateTimeField("Étudiant prévenu des notes", null=True, blank=True)
     # Imprévus (coupure de courant ou de réseau, panne) : services.settle_presence().
     last_seen_at = models.DateTimeField("Dernier contact", null=True, blank=True)
     interrupted_at = models.DateTimeField("Interrompue depuis", null=True, blank=True)

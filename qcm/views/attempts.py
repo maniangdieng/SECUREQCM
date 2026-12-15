@@ -378,6 +378,9 @@ def authorize_resume(request, attempt_id):
     if attempt.exam.suspended_at:
         messages.error(request, SUSPENDED_REOPEN)
         return back
+    if attempt.exam.copies_visible:
+        messages.error(request, COPIES_VISIBLE_REOPEN)
+        return back
     if Attempt.objects.filter(exam=attempt.exam, student=attempt.student, status=Attempt.IN_PROGRESS).exists():
         messages.error(request, "Une autre tentative est déjà en cours pour cet étudiant : rien à reprendre.")
         return back
@@ -419,6 +422,7 @@ def authorize_resume(request, attempt_id):
 # --------------------------------------------------------------------------- #
 MAX_GRANTED_MINUTES = 240
 # Une réouverture pendant une suspension recevrait, à la reprise, toute la durée de la suspension en plus.
+COPIES_VISIBLE_REOPEN = "Les copies détaillées sont visibles par les étudiants : la reprise n'est plus possible."
 SUSPENDED_REOPEN = "L'examen est suspendu : reprenez l'examen avant de rouvrir une copie ou de lui accorder du temps."
 
 
@@ -461,6 +465,9 @@ def grant_time(request, attempt_id):
     now = timezone.now()
     closed_at = attempt.ended_at
     if reopened:
+        if attempt.exam.copies_visible:  # l'étudiant a pu voir le corrigé (revue #59)
+            messages.error(request, COPIES_VISIBLE_REOPEN)
+            return back
         if Attempt.objects.filter(exam=attempt.exam, student=attempt.student, status=Attempt.IN_PROGRESS).exists():
             messages.error(request, "Une autre tentative est déjà en cours pour cet étudiant.")
             return back

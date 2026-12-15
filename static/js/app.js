@@ -65,4 +65,39 @@
     menus().forEach((menu) => { menu.open = false; });
     closeDrawer();
   });
+
+  // Mots de passe : un bouton « œil » affiche ou masque la saisie (œil fermé = masquée).
+  const eyes = {
+    password: '<path d="M3 9c2.4 3.3 5.4 5 9 5s6.6-1.7 9-5M12 14v4M7 12.8 5 16M17 12.8l2 3.2"/>',
+    text: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  };
+  document.querySelectorAll("input[type=password]").forEach((input) => {
+    // Le bouton entre dans le <label> : on fixe le nom du champ pour qu'il ne soit pas lu avec.
+    const label = input.labels[0];
+    if (label) {
+      const texts = [...label.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE);
+      input.setAttribute("aria-label", texts.map((node) => node.textContent).join("").trim());
+      const help = label.querySelector(".help");
+      if (help) { help.id = input.name + "-aide"; input.setAttribute("aria-describedby", help.id); }
+    }
+    const field = document.createElement("span");
+    field.className = "pw-field";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "icon-btn sm";
+    const show = (visible) => {
+      input.type = visible ? "text" : "password";
+      button.title = visible ? "Masquer le mot de passe" : "Afficher le mot de passe";
+      button.setAttribute("aria-label", button.title);
+      button.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${eyes[input.type]}</svg>`;
+    };
+    input.spellcheck = false;  // mot de passe affiché : pas de correcteur orthographique
+    input.autocapitalize = "off";
+    input.replaceWith(field);
+    field.append(input, button);
+    show(false);
+    button.addEventListener("click", () => show(input.type === "password"));
+    // Remasqué à l'envoi, pour que le navigateur le traite toujours comme un mot de passe.
+    input.form?.addEventListener("submit", () => show(false));
+  });
 })();
