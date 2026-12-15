@@ -268,7 +268,12 @@ def update_exam_window(request, exam_id):
     if error:
         messages.error(request, error)
         return redirect("teacher_exam", exam_id=exam.id)
+    was_closed = exam.window_state() == "AFTER"
     exam.opens_at, exam.closes_at = opens_at, closes_at
+    if exam.results_published and was_closed and exam.window_state() != "AFTER":
+        # Revue #59 : les étudiants ont pu voir leur copie détaillée ; rouvrir ferait circuler le corrigé.
+        messages.error(request, "Les notes sont publiées : l'examen fermé ne peut plus être rouvert.")
+        return redirect("teacher_exam", exam_id=exam.id)
     exam.save(update_fields=["opens_at", "closes_at"])
 
     def show(moment):
