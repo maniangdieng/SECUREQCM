@@ -36,7 +36,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 
 from ..models import Exam, ExamEnrollment, Question, Option, Attempt, Response, SecurityEvent
 from ..permissions import role, can_authorize_resume
-from ..services import (INTERRUPTION_EVENT, RESUME_EVENT, TIME_GRANTED_EVENT, VIOLATION_LABELS, audit, build_grading, exam_max_score,
+from ..services import (INTERRUPTION_EVENT, RESUME_EVENT, SUSPENSION_EVENT, TIME_GRANTED_EVENT, VIOLATION_LABELS, audit, build_grading, exam_max_score,
                         exam_window_message, grade_summary, locked_attempts, advance, close_attempt, apply_deadlines,
                         question_time_seconds, shift_deadlines)
 
@@ -47,6 +47,7 @@ VIOLATION_DEBOUNCE_SECONDS = 3
 IGNORED_EVENT = "VIOLATION_IGNORED"
 SUSPENDED_REASON = "examen suspendu"
 OFFLINE_REASON = "coupure réseau"
+MASKED_REASON = "question masquée"  # écran « Reprendre » après une coupure ou une suspension (revue #56)
 OFFLINE_REPORT_SECONDS = 120  # délai, après la fin d'une interruption, pour envoyer les violations gardées hors ligne
 
 
@@ -312,18 +313,28 @@ def security_event(request, attempt_id):
         if attempt.status != Attempt.IN_PROGRESS or event not in SECURITY_EVENTS | INFO_EVENTS:
             return JsonResponse({"status": attempt.status})
         violations = counted_violations(attempt)
+        # Même envoi reçu deux fois (la réponse du serveur s'est perdue, la page renvoie) : compté une fois.
+        report = request.POST.get("report", "")[:40]
+        if report and attempt.security_events.filter(details__report=report).exists():
+            return JsonResponse({"status": Attempt.IN_PROGRESS, "duplicate": True, "count": violations.count()})
         # Suspension : les étudiants peuvent devoir quitter la salle. Coupure réseau, question masquée : l'étudiant
         # peut chercher à rétablir sa connexion. Rien n'est compté, mais l'enseignant le voit au journal.
         suspended = bool(attempt.exam.suspended_at)
-        reason = SUSPENDED_REASON if suspended else (
-            OFFLINE_REASON if request.POST.get("offline") == "1" and _just_reconnected(attempt) else None)
+        if suspended:
+            reason = SUSPENDED_REASON
+        elif request.POST.get("offline") == "1" and _just_reconnected(attempt):
+            reason = OFFLINE_REASON
+        elif request.POST.get("masked") == "1" and _on_resume_screen(attempt):
+            reason = MASKED_REASON
+        else:
+            reason = None
         if reason:
             since = timezone.now() - timedelta(seconds=VIOLATION_DEBOUNCE_SECONDS)
             if event in SECURITY_EVENTS and not attempt.security_events.filter(
                     event_type=IGNORED_EVENT, created_at__gt=since, details__event=event,
                     details__reason=reason).exists():
                 _log_event(attempt, IGNORED_EVENT, violations.count(), source="browser-client",
-                           event=event, reason=reason)
+                           event=event, reason=reason, report=report)
             return JsonResponse({"status": Attempt.IN_PROGRESS, "suspended": suspended})
         if event in INFO_EVENTS:
             # ponytail: une ligne par type toutes les 3 s ; un client modifié peut insister,
@@ -338,13 +349,26 @@ def security_event(request, attempt_id):
                        event=event, reason="doublon de la violation précédente")
             return JsonResponse({"status": Attempt.IN_PROGRESS, "duplicate": True, "count": violations.count()})
         count = violations.count() + 1
-        _log_event(attempt, event, count, source="browser-client")
+        _log_event(attempt, event, count, source="browser-client", report=report)
         if count >= MAX_VIOLATIONS:
             close_attempt(attempt, Attempt.TERMINATED_SECURITY)
             return JsonResponse({"status": "TERMINATED_SECURITY",
                                  "message": "Deux violations détectées : votre examen est clôturé.",
                                  "redirect": reverse("student_dashboard")})
         return JsonResponse({"status": "IN_PROGRESS", "warning": True, "count": count})
+
+
+def _on_resume_screen(attempt):
+    """
+    La page peut encore afficher l'écran « Reprendre » (question masquée) : une coupure ou une suspension est
+    terminée, et aucune réponse n'a été enregistrée depuis. Sinon, la marque « question masquée » est ignorée
+    et la violation compte comme d'habitude.
+    """
+    ends = [datetime.fromisoformat(ev.details["until"]) for ev in attempt.security_events.filter(
+        event_type__in=(INTERRUPTION_EVENT, SUSPENSION_EVENT)) if "until" in ev.details]
+    if not ends:
+        return False
+    return not attempt.responses.filter(submitted_at__gt=max(ends)).exists()
 
 
 def _just_reconnected(attempt):

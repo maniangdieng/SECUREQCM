@@ -247,36 +247,42 @@
 
   // ---------------------------------------------------------------- Sécurité (issue #2)
   // Sans réseau, une violation est gardée puis envoyée au retour. Commise question visible, elle compte comme
-  // d'habitude ; pendant la pause (question masquée), le serveur la journalise sans la compter.
+  // d'habitude ; pendant la pause (question masquée), le serveur la journalise sans la compter. Même chose sur
+  // l'écran « Reprendre » qui suit une coupure ou une suspension : la question y est encore masquée (revue #56).
+  // Chaque geste a son identifiant : renvoyé après une réponse perdue, il n'est compté qu'une fois.
   const offlineQueue = [];
+  const newReport = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   async function reportViolation(type) {
     if (!started || finished) return;
-    if (paused === 'offline') return queueOffline(type, true);
+    const violation = {type, report: newReport(), duringPause: false, masked: !!pendingState};
+    if (paused === 'offline' && !pendingState) return queueOffline({...violation, duringPause: true});
     if (reporting) return;  // pendant une suspension, le serveur journalise sans compter
     reporting = true;
     lastViolation = performance.now();
-    try { await sendViolation(type, false); }
-    catch (e) { queueOffline(type, !!paused); }
+    try { await sendViolation(violation); }
+    catch (e) { queueOffline({...violation, duringPause: !!paused}); }
     finally { reporting = false; }
   }
-  function queueOffline(type, duringPause) {
-    if (offlineQueue.length < 20) offlineQueue.push({type, duringPause});
+  function queueOffline(violation) {
+    if (offlineQueue.length < 20) offlineQueue.push(violation);
   }
   async function flushOffline() {
     if (reporting || finished || !offlineQueue.length) return;
     reporting = true;
     try {
       while (offlineQueue.length && !finished) {
-        await sendViolation(offlineQueue[0].type, offlineQueue[0].duringPause);
+        await sendViolation(offlineQueue[0]);
         offlineQueue.shift();
       }
     } catch (e) { /* toujours hors ligne : nouvel essai au prochain signe de vie */ }
     finally { reporting = false; }
   }
-  async function sendViolation(type, duringPause) {
+  async function sendViolation(violation) {
     const data = new FormData(securityForm);
-    data.set('event', type);
-    if (duringPause) data.set('offline', '1');
+    data.set('event', violation.type);
+    data.set('report', violation.report);
+    if (violation.duringPause) data.set('offline', '1');
+    if (violation.masked) data.set('masked', '1');
     const response = await fetch(securityForm.action, {method: 'POST', body: data, credentials: 'same-origin', keepalive: true});
     if (response.status === 401) return sessionExpired();
     const result = await response.json();

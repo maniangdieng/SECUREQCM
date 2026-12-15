@@ -349,3 +349,61 @@ class GrantTimeTests(InterruptionFixture):
         self.attempt.refresh_from_db()
         self.assertEqual(self.attempt.paused_seconds, 0)
 
+
+class ResumePanelTests(InterruptionFixture):
+    """Revue #56 : après une coupure ou une suspension, la question reste masquée jusqu'au clic sur « Reprendre »."""
+    suspend = SuspensionTests.suspend
+    resume = SuspensionTests.resume
+
+    def masked_violation(self, event="TAB_SWITCH", report=""):
+        return self.client.post(self.base + "event/", {"event": event, "masked": "1", "report": report}).json()
+
+    def assertLoggedNotCounted(self):
+        self.assertFalse(SecurityEvent.objects.filter(event_type="TAB_SWITCH").exists())
+        ignored = SecurityEvent.objects.get(event_type="VIOLATION_IGNORED")
+        self.assertEqual((ignored.details["event"], ignored.details["reason"]), ("TAB_SWITCH", "question masquée"))
+
+    def test_gesture_on_the_resume_panel_after_a_long_cut_is_not_counted(self):
+        with self.later(120):
+            self.ping()  # fin de la coupure : la page affiche « Reprendre »
+        for seconds in range(140, 301, 20):  # l'étudiant tarde à cliquer, la page donne signe de vie
+            with self.later(seconds):
+                self.ping()
+        with self.later(301):
+            self.assertEqual(self.masked_violation()["status"], "IN_PROGRESS")
+        self.assertLoggedNotCounted()
+
+    def test_gesture_on_the_resume_panel_after_a_suspension_is_not_counted(self):
+        self.suspend(5)
+        self.resume(60)
+        with self.later(62):
+            self.ping()
+        with self.later(70):
+            self.assertEqual(self.masked_violation()["status"], "IN_PROGRESS")
+        self.assertLoggedNotCounted()
+        self.client.force_login(self.teacher)
+        page = self.client.get(reverse("attempt_result_detail", args=[self.attempt.id]))
+        self.assertContains(page, "pendant l'écran de reprise (question masquée), non comptée")
+
+    def test_masked_mark_without_any_pause_counts_as_usual(self):
+        with self.later(5):
+            self.assertTrue(self.masked_violation()["warning"])
+
+    def test_masked_mark_after_answering_again_counts_as_usual(self):
+        with self.later(120):
+            self.ping()
+        with self.later(130):
+            self.answer_json()  # la question est de nouveau affichée : plus d'écran de reprise
+        with self.later(140):
+            self.assertTrue(self.masked_violation()["warning"])
+
+    def test_violation_sent_again_after_a_lost_reply_counts_once(self):
+        with self.later(5):
+            first = self.masked_violation(report="r-1")  # pas de pause : compte normalement
+        with self.later(40):  # la réponse s'est perdue, la page renvoie le même geste
+            again = self.masked_violation(report="r-1")
+        self.assertEqual((first["count"], again["count"]), (1, 1))
+        self.assertTrue(again["duplicate"])
+        self.attempt.refresh_from_db()
+        self.assertEqual(self.attempt.status, Attempt.IN_PROGRESS)
+        self.assertEqual(SecurityEvent.objects.filter(event_type="TAB_SWITCH").count(), 1)
