@@ -6,7 +6,7 @@
   <h1>{{ exam.title }}</h1>
   {% if exam.description %}<p class="muted">{{ exam.description }}</p>{% endif %}
   <p><strong>{{ exam.duration_minutes }} minutes</strong> · <strong>{{ question_count }} question{{ question_count|pluralize }}</strong> · {{ max_score }} points, note ramenée sur 20.</p>
-  <p><strong>Une seule tentative</strong> : une fois démarré, l'examen ne peut pas être recommencé et le temps continue de s'écouler même si vous fermez la page. Le temps est réparti à parts égales entre les questions.</p>
+  <p><strong>Une seule tentative</strong> : une fois démarré, l'examen ne peut pas être recommencé. Si la page ne répond plus (coupure, panne), le temps s'arrête dans une limite indiquée ci-dessous. Le temps est réparti à parts égales entre les questions.</p>
 
   <h2>Notation</h2>
   <ul class="rules">

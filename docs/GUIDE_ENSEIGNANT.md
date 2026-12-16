@@ -138,6 +138,31 @@ une tentative commencée avant la fermeture va au bout de sa durée.
   Recharger la page compte comme une violation ; la fermer peut aussi en enregistrer une.
 - **Clôturer** empêche tout nouveau démarrage ; les copies en cours se terminent dans leur temps.
 
+### Imprévus : coupure, panne, alerte
+
+- **Coupure chez un étudiant** (courant, réseau, ordinateur éteint, panne du serveur) : la page d'examen donne
+  signe de vie toutes les 10 secondes. Après 30 secondes sans nouvelles, le temps de la copie s'arrête ; il est
+  rendu au retour de l'étudiant, jusqu'à **15 minutes au total par copie** (réglage `EXAM_PAUSE_LIMIT_MINUTES`).
+  Les réponses enregistrées sont conservées. Sur la page **Résultats**, une copie sans nouvelles porte le badge
+  **Déconnecté**. Chaque interruption est notée dans le journal de la copie, avec le temps rendu.
+- **Imprévu dans la salle** (alerte incendie, coupure générale, panne constatée) : **Suspendre** (page de
+  l'examen ou des résultats) arrête le temps de **toutes** les copies en cours et empêche les nouveaux démarrages.
+  Les étudiants voient « Examen suspendu » ; leurs sorties du plein écran ne comptent pas pendant ce temps, mais
+  elles sont notées « Ignoré » dans le journal. **Reprendre l'examen** rend à chaque copie la durée de la
+  suspension, qui ne compte pas dans les 15 minutes. Pendant une suspension, aucune copie ne peut être rouverte
+  ni recevoir du temps : reprendre l'examen d'abord.
+- **Au-delà de la limite** : sur la copie, **Accorder du temps** (de 1 à 240 minutes, motif obligatoire). Pour une
+  copie en cours, le temps s'ajoute à la question affichée et à l'examen ; les questions suivantes gardent leur
+  temps normal. Pour une copie close parce que le temps était écoulé, l'étudiant repart à la question où il s'est
+  arrêté, avec ses réponses : cette question repart avec son temps normal, et le temps accordé fixe ce qui reste
+  pour l'examen. Une copie clôturée pour sécurité passe par **Autoriser une reprise** (ci-dessous).
+
+Le temps rendu est un **indice** de plus dans le journal : une coupure provoquée exprès (câble débranché,
+navigateur tué) ressemble à une vraie. La limite par copie borne l'avantage possible. Les changements d'onglet et
+sorties du plein écran faits sans réseau sont envoyés au retour : question encore affichée, ils comptent comme
+d'habitude ; question masquée par la pause, ils sont notés « pendant une coupure réseau » sans compter. En cas de
+doute, comparer avec ce que le surveillant a vu dans la salle, et baisser `EXAM_PAUSE_LIMIT_MINUTES` si besoin.
+
 ### Autoriser une reprise
 
 Sur la copie d'un étudiant clôturée pour sécurité : **Autoriser une reprise** et indiquer le motif. L'étudiant

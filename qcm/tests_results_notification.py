@@ -2,6 +2,7 @@
 from datetime import timedelta
 from unittest import mock
 
+from django.conf import settings
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -119,6 +120,30 @@ class StudentCorrectionTests(ResultsBase):
         self._running_attempt(timezone.now() - timedelta(minutes=1))
         self.client.force_login(self.student)
         self.assertContains(self.client.get(self.correction_url()), "bonne réponse")
+
+    def test_detail_hidden_while_an_interrupted_classmate_can_get_time_back(self):
+        """Revue #59 (3) : échéance passée, mais une copie sans nouvelles récupère son temps d'absence."""
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True)
+        running = self._running_attempt(timezone.now() - timedelta(minutes=1))
+        Attempt.objects.filter(pk=running.pk).update(last_seen_at=timezone.now() - timedelta(minutes=3))
+        self.client.force_login(self.student)
+        self.assertNotContains(self.client.get(self.correction_url()), "bonne réponse")
+
+    def test_detail_shown_once_the_interruption_allowance_is_used_up(self):
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True)
+        running = self._running_attempt(timezone.now() - timedelta(minutes=1))
+        Attempt.objects.filter(pk=running.pk).update(last_seen_at=timezone.now() - timedelta(minutes=3),
+                                                     paused_seconds=settings.EXAM_PAUSE_LIMIT_MINUTES * 60)
+        self.client.force_login(self.student)
+        self.assertContains(self.client.get(self.correction_url()), "bonne réponse")
+
+    def test_detail_hidden_while_the_exam_is_suspended_with_a_copy_running(self):
+        """Revue #59 (3) : à la reprise, les copies en cours récupèrent la durée de la suspension."""
+        Exam.objects.filter(pk=self.exam.pk).update(results_published=True, show_correction=True,
+                                                    suspended_at=timezone.now() - timedelta(minutes=30))
+        self._running_attempt(timezone.now() - timedelta(minutes=10))
+        self.client.force_login(self.student)
+        self.assertNotContains(self.client.get(self.correction_url()), "bonne réponse")
 
     def test_student_exam_page_links_to_correction_once_published(self):
         self.client.force_login(self.student)

@@ -102,8 +102,9 @@ Règles à conserver :
 | `answer.json` | valide la question et avance | 409 si la copie est close |
 | `save.json` | sauvegarde la sélection sans avancer | 409 si la question a changé |
 | `event/` | violation ou information | doublon ignoré sous 3 s |
+| `ping.json` | signe de vie toutes les 10 s, renvoie l'état | |
 
-Ces trois routes répondent 401 si la session a expiré. Elles exigent le jeton CSRF et le propriétaire de la copie.
+Ces quatre routes répondent 401 si la session a expiré. Elles exigent le jeton CSRF et le propriétaire de la copie.
 
 Principes à conserver :
 
@@ -112,6 +113,13 @@ Principes à conserver :
   SQLite ignore ce verrou et utilise des transactions `IMMEDIATE` : tester la concurrence sur PostgreSQL.
 - Une réponse visant une autre question que la question courante est ignorée.
 - Statuts : en cours, terminée, temps écoulé, clôturée pour sécurité, interrompue.
+- **Imprévus** (`services.settle_presence`, appelée par `apply_deadlines`) : `Attempt.last_seen_at` est le
+  dernier contact de la page, ou l'instant jusqu'où une absence a déjà été rendue. Au-delà de `ABSENCE_SECONDS`
+  (30 s) sans contact, la copie est interrompue (`interrupted_at`) et les deux échéances sont décalées du temps
+  passé, jusqu'à `EXAM_PAUSE_LIMIT_MINUTES` au total (`paused_seconds`). `Exam.suspended_at` arrête tout :
+  `apply_deadlines` ne fait rien et les réponses sont refusées (409) ; `services.resume_exam` décale les copies en
+  cours de la durée de la suspension (`suspended_seconds`). Événements du journal : `INTERRUPTION`,
+  `EXAM_SUSPENDED`, `TIME_GRANTED` (jamais comptés comme violations). La durée effective exclut ces temps.
 - Violations comptées : changement d'onglet, sortie du plein écran, perte de focus de plus de 2 secondes ; la 2e
   clôture. Pertes de focus plus brèves et redimensionnements sont seulement journalisés. Tout cela vient du navigateur et peut être contourné.
 
@@ -148,6 +156,12 @@ Blocage des connexions (par couple identifiant + adresse IP, remis à zéro apr�
 | `AXES_FAILURE_LIMIT` | nombre d'échecs avant blocage | `5` |
 | `AXES_COOLOFF_MINUTES` | durée du blocage | `15` |
 | `AXES_BEHIND_PROXY` | `1` seulement si l'application n'est joignable **que** par le proxy ([HTTPS](HTTPS.md)) | `0` |
+
+Imprévus pendant un examen :
+
+| Variable | Effet | Défaut |
+|---|---|---|
+| `EXAM_PAUSE_LIMIT_MINUTES` | temps rendu au plus, par copie, après des coupures (courant, réseau, panne) | `15` |
 
 Envoi d'e-mails : `DJANGO_EMAIL_BACKEND` (par défaut la console, qui écrit le lien de réinitialisation dans les
 journaux : **développement uniquement**), `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`,
